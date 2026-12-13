@@ -71,7 +71,7 @@ Run the install command again to replace the executable with the latest release.
 
 Download `khoai-fish-windows-x86_64.exe` and rename it to `khoai-fish.exe`. Double-click it to open the configuration window; its **EN / VI** switch changes language immediately. Confirm **Save & Apply (Reset)** to write the Windows configuration file. **Start with session** creates or removes `khoai-fish.bat` in the Windows Startup folder, which launches the same executable with `--daemon`.
 
-Windows daemon mode creates a topmost transparent overlay across the virtual screen. It tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes. To update the app, replace the downloaded file. The UI update button opens the release page; `--update` does not perform an update.
+Windows daemon mode creates a topmost transparent overlay across the primary monitor. It tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes. To update the app, replace the downloaded file. The UI update button opens the release page; `--update` does not perform an update.
 
 ## Configuration & UI
 
@@ -183,7 +183,7 @@ cargo test platform::linux::tests -- --ignored --test-threads=1
 | `src/ui.rs` | `eframe`/`egui` GUI with `rfd` folder selection. |
 | `src/main.rs` | GUI/daemon dispatch, platform event loops, file watching, config reload, simulation steps, and state saves. |
 
-The overlay spans the full monitor or virtual screen, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim bounds use the window manager's work area and dock or panel geometry to keep fish above the bottom edge. Windows uses a topmost transparent overlay across the virtual screen, Per-Monitor DPI awareness, and transparent hit testing. Visible fish are clipped around covered desktop regions on both platforms.
+The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork.bottom` for its swim floor, Per-Monitor DPI awareness, and transparent hit testing. Visible fish are clipped around covered desktop regions on both platforms.
 
 Linux XRender caches glyph masks and repaints dirty sprite rectangles. Servers without an ARGB visual use a one-bit XShape fallback.
 

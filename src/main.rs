@@ -448,6 +448,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
     let (runtime, species, counts) = app_config.runtime();
     let mut world =
         World::new_with_counts(runtime, species, &counts, desktop.clone(), overlay.bounds())?;
+    world.set_desktop_work_rect(overlay.desktop_work_rect());
     world.enable_feeding = app_config.enable_feeding;
     world.enable_bubbles = app_config.enable_bubbles;
     world.enable_resize_ejection = app_config.enable_resize_ejection;
@@ -567,6 +568,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
         if input.quit {
             break;
         }
+        world.set_desktop_work_rect(overlay.desktop_work_rect());
         if app_config.paused {
             if last_state_save.elapsed() >= Duration::from_secs(15) {
                 world.save_state_if_changed(&state_path)?;

@@ -149,53 +149,26 @@ fn strut_rects(values: &[u32], screen: Rect) -> Vec<Rect> {
         .collect()
 }
 
-fn largest_unblocked_rect(work: Rect, blockers: &[Rect]) -> Rect {
-    let mut free = vec![work];
-    for &blocker in blockers {
-        let mut next = Vec::new();
-        for rect in free {
-            if let Some(hit) = intersection(rect, blocker) {
-                let right = rect.x + rect.w;
-                let bottom = rect.y + rect.h;
-                next.extend(
-                    [
-                        Rect {
-                            x: rect.x,
-                            y: rect.y,
-                            w: rect.w,
-                            h: hit.y - rect.y,
-                        },
-                        Rect {
-                            x: rect.x,
-                            y: hit.y + hit.h,
-                            w: rect.w,
-                            h: bottom - hit.y - hit.h,
-                        },
-                        Rect {
-                            x: rect.x,
-                            y: hit.y,
-                            w: hit.x - rect.x,
-                            h: hit.h,
-                        },
-                        Rect {
-                            x: hit.x + hit.w,
-                            y: hit.y,
-                            w: right - hit.x - hit.w,
-                            h: hit.h,
-                        },
-                    ]
-                    .into_iter()
-                    .filter(|r| r.w > 0 && r.h > 0),
-                );
-            } else {
-                next.push(rect);
-            }
-        }
-        free = next;
+fn bottom_swim_rect(screen: Rect, work: Rect, panels: &[Rect]) -> Rect {
+    let screen_bottom = screen.y + screen.h;
+    let work_bottom = (work.y + work.h).clamp(screen.y + 1, screen_bottom);
+    let panel_top = panels
+        .iter()
+        .filter(|rect| {
+            rect.y + rect.h >= screen_bottom
+                && rect.y > screen.y
+                && rect.h < screen.h / 2
+                && rect.w >= rect.h
+        })
+        .map(|rect| rect.y)
+        .min()
+        .unwrap_or(screen_bottom);
+    Rect {
+        x: screen.x,
+        y: screen.y,
+        w: screen.w,
+        h: work_bottom.min(panel_top) - screen.y,
     }
-    free.into_iter()
-        .max_by_key(|r| i64::from(r.w) * i64::from(r.h))
-        .unwrap_or(work)
 }
 
 fn padded_dirty(screen: Rect, rect: Rect) -> Option<Rect> {
@@ -2493,7 +2466,7 @@ impl WindowTracker for LinuxOverlay {
                 }
             }
         }
-        self.desktop_work_rect = largest_unblocked_rect(base_work_rect, &panel_rects);
+        self.desktop_work_rect = bottom_swim_rect(self.bounds, base_work_rect, &panel_rects);
         self.stacking = stacking;
         if self.window_dirty {
             self.conn.configure_window(
@@ -3069,9 +3042,9 @@ mod tests {
             w: 1920,
             h: 1080,
         };
-        let work = workarea_rect(&[0, 0, 1920, 1080, 0, 0, 1920, 1040], 1, screen);
+        let work = workarea_rect(&[0, 0, 1920, 1080, 72, 36, 1800, 1004], 1, screen);
         assert_eq!(
-            work,
+            bottom_swim_rect(screen, work, &[]),
             Rect {
                 x: 0,
                 y: 0,
@@ -3083,7 +3056,7 @@ mod tests {
         strut[3] = 60;
         strut[10] = 0;
         strut[11] = 1919;
-        let free = largest_unblocked_rect(screen, &strut_rects(&strut, screen));
+        let free = bottom_swim_rect(screen, screen, &strut_rects(&strut, screen));
         assert_eq!(
             free,
             Rect {
@@ -3094,7 +3067,7 @@ mod tests {
             }
         );
         assert_eq!(
-            largest_unblocked_rect(work, &strut_rects(&strut, screen)),
+            bottom_swim_rect(screen, work, &strut_rects(&strut, screen)),
             free
         );
     }

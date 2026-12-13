@@ -348,6 +348,33 @@ pub fn virtual_bounds() -> Rect {
     }
 }
 
+fn monitor_swim_rect(monitor: Rect, work: Rect) -> Rect {
+    let bottom = (work.y + work.h).clamp(monitor.y + 1, monitor.y + monitor.h);
+    Rect {
+        x: monitor.x,
+        y: monitor.y,
+        w: monitor.w,
+        h: bottom - monitor.y,
+    }
+}
+
+fn primary_monitor_rects() -> Result<(Rect, Rect)> {
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        if monitor.is_null() {
+            return Err(last_error());
+        }
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return Err(last_error());
+        }
+        let bounds = rect_from_win32(info.rcMonitor).ok_or("Invalid monitor dimensions")?;
+        let work = rect_from_win32(info.rcWork).unwrap_or(bounds);
+        Ok((bounds, monitor_swim_rect(bounds, work)))
+    }
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -458,6 +485,7 @@ impl Drop for Dib {
 pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
+    swim_bounds: Rect,
     frame: Dib,
     mask: Dib,
     fonts: HashMap<i32, HGDIOBJ>,
@@ -476,7 +504,7 @@ pub struct WindowsOverlay {
 impl WindowsOverlay {
     pub fn new() -> Result<Self> {
         unsafe {
-            let bounds = virtual_bounds();
+            let (bounds, swim_bounds) = primary_monitor_rects()?;
             let frame = Dib::new(bounds.w, bounds.h)?;
             let mask = Dib::new(MASK_SIZE, MASK_SIZE)?;
             let name = wide(OVERLAY_CLASS);
@@ -519,6 +547,7 @@ impl WindowsOverlay {
             Ok(Self {
                 hwnd,
                 bounds,
+                swim_bounds,
                 frame,
                 mask,
                 fonts: HashMap::new(),
@@ -579,6 +608,10 @@ impl WindowsOverlay {
 
     pub fn stacking(&self) -> &[ScreenWindow] {
         &self.stacking
+    }
+
+    pub fn desktop_work_rect(&self) -> Rect {
+        self.swim_bounds
     }
 
     pub fn set_debug_windows(&mut self, enabled: bool) {
@@ -879,7 +912,7 @@ impl OverlayRenderer for WindowsOverlay {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let bounds = virtual_bounds();
+            let (bounds, swim_bounds) = primary_monitor_rects()?;
             if bounds != self.bounds {
                 let frame = Dib::new(bounds.w, bounds.h)?;
                 if MoveWindow(self.hwnd, bounds.x, bounds.y, bounds.w, bounds.h, 0) == 0 {
@@ -888,6 +921,7 @@ impl OverlayRenderer for WindowsOverlay {
                 self.frame = frame;
                 self.bounds = bounds;
             }
+            self.swim_bounds = swim_bounds;
             let mut point = POINT { x: 0, y: 0 };
             if GetCursorPos(&mut point) == 0 {
                 return Err(last_error());
@@ -1596,6 +1630,32 @@ pub fn desktop_icon_positions(desktop: &Path, paths: &[PathBuf]) -> HashMap<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn monitor_swim_bounds_keep_full_top_and_width_above_taskbar() {
+        let monitor = Rect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        };
+        let work = Rect {
+            x: 48,
+            y: 32,
+            w: 1824,
+            h: 1008,
+        };
+        assert_eq!(
+            monitor_swim_rect(monitor, work),
+            Rect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 1040
+            }
+        );
+        assert_eq!(monitor_swim_rect(monitor, monitor), monitor);
+    }
 
     #[test]
     fn shell_icons_precede_disk_checks_and_app_shortcuts_are_excluded() {

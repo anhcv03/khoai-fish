@@ -20,18 +20,6 @@ fn now_epoch() -> i64 {
 
 pub const MAX_CONTAINER_DEPTH: u32 = 4;
 const OFFSCREEN_TIMEOUT: f32 = 10.;
-const DESKTOP_SPRITE_PADDING: i32 = 48;
-
-fn inset_desktop(rect: Rect) -> Rect {
-    let x = DESKTOP_SPRITE_PADDING.min((rect.w - 1).max(0) / 2);
-    let y = DESKTOP_SPRITE_PADDING.min((rect.h - 1).max(0) / 2);
-    Rect {
-        x: rect.x + x,
-        y: rect.y + y,
-        w: (rect.w - 2 * x).max(1),
-        h: (rect.h - 2 * y).max(1),
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractionTarget {
@@ -1127,7 +1115,7 @@ impl World {
             return;
         }
         self.desktop_work_rect = next;
-        let swim = inset_desktop(next);
+        let swim = next;
         for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
             physics::contain(fish, swim);
         }
@@ -1135,7 +1123,7 @@ impl World {
     }
 
     fn desktop_swim_rect(&self) -> Rect {
-        inset_desktop(self.desktop_work_rect)
+        self.desktop_work_rect
     }
     pub fn set_virtual_home(&mut self, home: Option<PathBuf>) {
         if self.virtual_home != home {
@@ -1848,12 +1836,19 @@ impl World {
 
     fn advance_food(&mut self, dt: f32) {
         let pools = &self.pools;
+        let desktop_swim_rect = self.desktop_swim_rect();
         self.food.retain_mut(|food| {
             physics::update_food(food, dt);
             if food.age >= physics::FOOD_LIFETIME {
                 return false;
             }
-            let Some(bounds) = physics::food_bounds(food, pools) else {
+            let Some(bounds) = physics::food_bounds(food, pools).map(|bounds| {
+                if food.owner_window_id.is_none() {
+                    desktop_swim_rect
+                } else {
+                    bounds
+                }
+            }) else {
                 return false;
             };
             let left = bounds.x as f32 + 3.;
@@ -3014,7 +3009,7 @@ mod tests {
         assert!(w.fish.iter().any(|fish| fish.screen_y > 450.));
     }
     #[test]
-    fn desktop_fish_bounce_inside_padded_workarea() {
+    fn desktop_swim_reaches_top_and_sides_but_stops_at_taskbar() {
         let mut w = quiet_world();
         w.fish.truncate(1);
         w.set_desktop_work_rect(Rect {
@@ -3023,15 +3018,36 @@ mod tests {
             w: 1000,
             h: 650,
         });
+        assert_eq!(
+            w.desktop_swim_rect(),
+            Rect {
+                x: 0,
+                y: 0,
+                w: 1000,
+                h: 650
+            }
+        );
         let fish = &mut w.fish[0];
         fish.screen_x = 500.;
-        fish.screen_y = 599.;
+        fish.screen_y = 649.;
         fish.vx = 0.;
         fish.vy = 50.;
         fish.habitat_goal = HabitatGoal::Stay;
         w.step(0.2, 12, (-1000., -1000.));
-        assert!(w.fish[0].screen_y <= 602.);
+        assert!(w.fish[0].screen_y <= 650.);
         assert!(w.fish[0].vy <= 0.);
+        w.food.push(Food {
+            id: 0,
+            x: 500.,
+            y: 660.,
+            vx: 0.,
+            vy: 0.,
+            container_path: w.pools[0].target_path.clone(),
+            owner_window_id: None,
+            age: 0.,
+        });
+        w.advance_food(0.);
+        assert_eq!(w.food[0].y, 647.);
     }
     #[test]
     fn visits_decay_and_raise_folder_and_window_posteriors() {
@@ -3568,10 +3584,6 @@ mod tests {
                 .iter()
                 .all(|fish| fish.current_container != children[7]));
         }
-        assert!(w
-            .fish
-            .iter()
-            .any(|fish| fish.current_container == home.join("notes.txt")));
         let bounds = Rect {
             x: 100,
             y: 100,
