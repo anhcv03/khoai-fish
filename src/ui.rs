@@ -1,11 +1,12 @@
 use eframe::egui;
 use khoai_fish::core::{
     config::{self, AllowedAppClass, AppConfig, ConfigNotice, WindowMode},
-    daemon,
+    daemon, physics,
     sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset},
-    types::BehaviorArchetype,
+    types::{BehaviorArchetype, Fish, FishState, Food, HabitatGoal, Rect, Species, WindowPool},
     updater::{self, UpdateOutcome, UpdateStage},
 };
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -22,6 +23,10 @@ enum Key {
     System,
     Species,
     Preview,
+    SelectedOnly,
+    AllSpecies,
+    ClearFood,
+    Reset,
     AddSpecies,
     RemoveSpecies,
     Name,
@@ -105,6 +110,10 @@ const TEXT: &[(&str, &str)] = &[
     ("System & Updates", "Hệ Thống & Cập Nhật"),
     ("Species", "Loài"),
     ("Live preview", "Xem trước trực tiếp"),
+    ("Selected species", "Loài đang chọn"),
+    ("All tank species", "Tất cả loài"),
+    ("Clear food", "Xóa thức ăn"),
+    ("Reset", "Đặt lại"),
     ("Add species", "Thêm loài"),
     ("Remove species", "Xóa loài"),
     ("Name", "Tên"),
@@ -140,7 +149,7 @@ const TEXT: &[(&str, &str)] = &[
     ("Eject fish on resize", "Đẩy cá ra khi đổi cỡ"),
     ("Start with session", "Khởi động cùng phiên"),
     ("Check for updates", "Kiểm tra cập nhật"),
-    ("Save & Apply (Reset)", "Lưu & Áp dụng (Đặt lại)"),
+    ("Save & Apply", "Lưu & Áp dụng"),
     ("Saved to", "Đã lưu vào"),
     ("Error", "Lỗi"),
     ("Language", "Ngôn ngữ"),
@@ -353,28 +362,17 @@ fn install_font(ctx: &egui::Context) {
     }
 }
 
-fn color_editor(ui: &mut egui::Ui, label: &str, color: &mut [u8; 4]) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.color_edit_button_srgba_unmultiplied(color);
-    });
-}
-
-fn draw_fish_preview(ui: &egui::Ui, rect: egui::Rect, species: &config::SpeciesConfig) {
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 8.0, egui::Color32::from_rgb(15, 35, 55));
-    let time = ui.input(|input| input.time) as f32;
-    let swim_phase = time * species.speed * 0.5;
-    let travel = (rect.width() * 0.5 - 65.0).max(0.0);
-    let x = rect.center().x + swim_phase.sin() * travel;
-    let y = rect.center().y + (time * species.speed * 1.6).sin() * 12.0;
-    let vx = swim_phase.cos() * travel * species.speed * 0.5;
-    let vy = (time * species.speed * 1.6).cos() * 19.2 * species.speed;
-    let facing_left = vx < 0.0;
-    let heading = visual_heading(vx, vy, facing_left);
-    let runtime = species.to_runtime(0);
-    let advance = 18.0 * species.scale;
-    let font = egui::FontId::proportional(25.0 * species.scale);
+fn paint_preview_fish(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    fish: &Fish,
+    species: &config::SpeciesConfig,
+    runtime: &Species,
+) {
+    let facing_left = fish.facing_left;
+    let heading = visual_heading(fish.vx, fish.vy, facing_left);
+    let advance = 9.0 * species.scale;
+    let font = egui::FontId::proportional(15.0 * species.scale);
     let rows = std::iter::once((0_i8, runtime.sprite.as_str(), runtime.roles.as_str())).chain(
         runtime
             .extra_rows
@@ -407,8 +405,8 @@ fn draw_fish_preview(ui: &egui::Ui, rect: egui::Rect, species: &config::SpeciesC
                 index,
                 len,
                 advance,
-                row as f32 * 10.0 * species.scale,
-                time * 0.8,
+                row as f32 * 8.0 * species.scale,
+                fish.visual_phase,
                 heading,
             );
             if head {
@@ -422,7 +420,7 @@ fn draw_fish_preview(ui: &egui::Ui, rect: egui::Rect, species: &config::SpeciesC
                 _ => species.body_color,
             };
             painter.text(
-                egui::pos2(x + dx, y + dy),
+                egui::pos2(origin.x + fish.screen_x + dx, origin.y + fish.screen_y + dy),
                 egui::Align2::CENTER_CENTER,
                 displayed,
                 font.clone(),
@@ -430,7 +428,215 @@ fn draw_fish_preview(ui: &egui::Ui, rect: egui::Rect, species: &config::SpeciesC
             );
         }
     }
-    ui.ctx().request_repaint_after(Duration::from_millis(33));
+}
+
+fn form_label(ui: &mut egui::Ui, text: &str) {
+    ui.add_sized([150.0, 32.0], egui::Label::new(text).wrap());
+}
+
+const PREVIEW_CONTAINER: &str = "__khoai_fish_preview__";
+
+struct AquariumSandbox {
+    fish: Vec<Fish>,
+    food: Vec<Food>,
+    counts: Vec<usize>,
+    selected_only: bool,
+    shown_selected: usize,
+    last_size: egui::Vec2,
+    last_step: Instant,
+    smell_hint_until: Instant,
+    next_food_id: u64,
+    rng: StdRng,
+}
+
+impl AquariumSandbox {
+    fn new() -> Self {
+        Self {
+            fish: Vec::new(),
+            food: Vec::new(),
+            counts: Vec::new(),
+            selected_only: true,
+            shown_selected: 0,
+            last_size: egui::Vec2::ZERO,
+            last_step: Instant::now(),
+            smell_hint_until: Instant::now(),
+            next_food_id: 0,
+            rng: StdRng::from_entropy(),
+        }
+    }
+
+    fn reset(&mut self) {
+        self.fish.clear();
+        self.food.clear();
+        self.counts.clear();
+        self.last_step = Instant::now();
+    }
+
+    fn bounds(size: egui::Vec2) -> Rect {
+        Rect {
+            x: 12,
+            y: 12,
+            w: (size.x as i32 - 24).max(1),
+            h: (size.y as i32 - 24).max(1),
+        }
+    }
+
+    fn sync(&mut self, species: &[config::SpeciesConfig], selected: usize, size: egui::Vec2) {
+        if self.last_size.x > 0.0 && self.last_size.y > 0.0 && self.last_size != size {
+            let sx = size.x / self.last_size.x;
+            let sy = size.y / self.last_size.y;
+            for fish in &mut self.fish {
+                fish.screen_x *= sx;
+                fish.screen_y *= sy;
+            }
+            for food in &mut self.food {
+                food.x *= sx;
+                food.y *= sy;
+            }
+        }
+        self.last_size = size;
+        let desired: Vec<usize> = species
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                if !self.selected_only || index == selected {
+                    item.count
+                } else {
+                    0
+                }
+            })
+            .collect();
+        if desired == self.counts && self.shown_selected == selected {
+            return;
+        }
+        self.fish.retain(|fish| {
+            desired
+                .get(fish.species_id)
+                .is_some_and(|count| fish.id % 1001 < *count)
+        });
+        let bounds = Self::bounds(size);
+        for (index, count) in desired.iter().copied().enumerate() {
+            let existing = self
+                .fish
+                .iter()
+                .filter(|fish| fish.species_id == index)
+                .count();
+            for ordinal in existing..count {
+                let angle = self.rng.gen_range(0.0..std::f32::consts::TAU);
+                let speed = species[index].speed * 25.0;
+                let x = self
+                    .rng
+                    .gen_range(bounds.x as f32..=(bounds.x + bounds.w) as f32);
+                let y = self
+                    .rng
+                    .gen_range(bounds.y as f32..=(bounds.y + bounds.h) as f32);
+                self.fish.push(Fish {
+                    id: index * 1001 + ordinal,
+                    species_id: index,
+                    screen_x: x,
+                    screen_y: y,
+                    vx: angle.cos() * speed,
+                    vy: angle.sin() * speed,
+                    state: FishState::SwimIdle,
+                    owner_window_id: 0,
+                    current_container: PathBuf::from(PREVIEW_CONTAINER),
+                    depth: 0,
+                    dormant: false,
+                    transition_cooldown: 0.0,
+                    last_portal: None,
+                    decision_timer: 0.0,
+                    dwell_timer: 0.0,
+                    facing_left: angle.cos() < 0.0,
+                    visual_phase: self.rng.gen_range(0.0..10.0),
+                    flare_timer: 0.0,
+                    bubble_timer: 0.0,
+                    habitat_goal: HabitatGoal::Stay,
+                    target_food_id: None,
+                    was_active: true,
+                    decision_delay: None,
+                });
+            }
+        }
+        self.counts = desired;
+        self.shown_selected = selected;
+    }
+
+    fn feed(&mut self, x: f32, y: f32) {
+        for _ in 0..6 {
+            let (vx, vy) = physics::food_burst_velocity(&mut self.rng);
+            self.food.push(Food {
+                id: self.next_food_id,
+                x,
+                y,
+                vx,
+                vy,
+                container_path: PathBuf::from(PREVIEW_CONTAINER),
+                owner_window_id: None,
+                age: 0.0,
+            });
+            self.next_food_id += 1;
+        }
+        if self.food.len() > 120 {
+            self.food.drain(..self.food.len() - 120);
+        }
+    }
+
+    fn step(
+        &mut self,
+        species: &[config::SpeciesConfig],
+        runtime: &[Species],
+        smell: f32,
+        size: egui::Vec2,
+    ) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_step).as_secs_f32().min(0.05);
+        self.last_step = now;
+        if dt <= 0.0 || size.x < 30.0 || size.y < 30.0 {
+            return;
+        }
+        let bounds = Self::bounds(size);
+        let pool = WindowPool {
+            window_id: 0,
+            target_path: PathBuf::from(PREVIEW_CONTAINER),
+            bounds,
+            is_minimized: false,
+        };
+        let peers = self.fish.clone();
+        for fish in &mut self.fish {
+            let item = &species[fish.species_id];
+            physics::steer(
+                fish,
+                &runtime[fish.species_id],
+                &physics::Neighbors {
+                    fish: &peers,
+                    species: runtime,
+                    food: &self.food,
+                    tanks: &[0],
+                    pools: std::slice::from_ref(&pool),
+                },
+                bounds,
+                None,
+                0.0,
+                item.food_smell_radius.unwrap_or(smell),
+                item.speed * 25.0,
+                None,
+                dt,
+            );
+            physics::contain(fish, bounds);
+        }
+        for food in &mut self.food {
+            physics::update_food(food, dt);
+            food.x = food.x.clamp(bounds.x as f32, (bounds.x + bounds.w) as f32);
+            food.y = food.y.clamp(bounds.y as f32, (bounds.y + bounds.h) as f32);
+        }
+        self.food.retain(|food| {
+            food.age < physics::FOOD_LIFETIME
+                && !self.fish.iter().any(|fish| {
+                    fish.target_food_id == Some(food.id)
+                        && (fish.screen_x - food.x).hypot(fish.screen_y - food.y) < 12.0
+                })
+        });
+    }
 }
 
 enum Status {
@@ -457,6 +663,7 @@ enum VersionStatus {
 
 struct FishUi {
     config: AppConfig,
+    sandbox: AquariumSandbox,
     path: PathBuf,
     tab: usize,
     selected: usize,
@@ -490,6 +697,7 @@ impl FishUi {
         };
         Ok(Self {
             config,
+            sandbox: AquariumSandbox::new(),
             path,
             tab: 0,
             selected: 0,
@@ -506,19 +714,18 @@ impl FishUi {
         })
     }
 
-    fn aquarium(&mut self, ui: &mut egui::Ui) {
+    fn aquarium_controls(&mut self, ui: &mut egui::Ui) {
         let lang = self.config.language.as_str();
         let t = I18n(lang);
         ui.horizontal(|ui| {
             ui.label(t.tr(Key::Species));
-            for (index, species) in self.config.species.iter().enumerate() {
-                if ui
-                    .selectable_label(self.selected == index, &species.name)
-                    .clicked()
-                {
-                    self.selected = index;
-                }
-            }
+            egui::ComboBox::from_id_salt("selected_species")
+                .selected_text(&self.config.species[self.selected].name)
+                .show_ui(ui, |ui| {
+                    for (index, species) in self.config.species.iter().enumerate() {
+                        ui.selectable_value(&mut self.selected, index, &species.name);
+                    }
+                });
         });
         ui.horizontal(|ui| {
             if ui.button(t.tr(Key::AddSpecies)).clicked() {
@@ -534,37 +741,36 @@ impl FishUi {
             }
         });
         ui.separator();
-        ui.horizontal(|ui| {
-            ui.label(t.tr(Key::FoodSmellRadius));
-            ui.add(egui::Slider::new(
+        ui.label(t.tr(Key::FoodSmellRadius));
+        if ui
+            .add(egui::Slider::new(
                 &mut self.config.food_smell_radius,
                 1.0..=1000.0,
-            ));
-        });
+            ))
+            .changed()
+        {
+            self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
+        }
         ui.separator();
         let species = &mut self.config.species[self.selected];
-        ui.label(t.tr(Key::Preview));
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 120.0),
-            egui::Sense::hover(),
-        );
-        draw_fish_preview(ui, rect, species);
+        ui.spacing_mut().slider_width = 120.0;
         egui::Grid::new("species_grid")
             .num_columns(2)
+            .spacing([10.0, 9.0])
             .show(ui, |ui| {
-                ui.label(t.tr(Key::Name));
-                ui.text_edit_singleline(&mut species.name);
+                form_label(ui, t.tr(Key::Name));
+                ui.add_sized([125.0, 22.0], egui::TextEdit::singleline(&mut species.name));
                 ui.end_row();
-                ui.label(t.tr(Key::Count));
+                form_label(ui, t.tr(Key::Count));
                 ui.add(egui::DragValue::new(&mut species.count).range(0..=1000));
                 ui.end_row();
-                ui.label(t.tr(Key::Scale));
+                form_label(ui, t.tr(Key::Scale));
                 ui.add(egui::Slider::new(&mut species.scale, 0.5..=2.0));
                 ui.end_row();
-                ui.label(t.tr(Key::Speed));
+                form_label(ui, t.tr(Key::Speed));
                 ui.add(egui::Slider::new(&mut species.speed, 0.1..=10.0));
                 ui.end_row();
-                ui.label(t.tr(Key::Archetype));
+                form_label(ui, t.tr(Key::Archetype));
                 egui::ComboBox::from_id_salt("archetype")
                     .selected_text(archetype_name(lang, species.archetype))
                     .show_ui(ui, |ui| {
@@ -584,38 +790,168 @@ impl FishUi {
                     });
                 ui.end_row();
                 let mut override_smell = species.food_smell_radius.is_some();
-                ui.label(t.tr(Key::SpeciesSmellOverride));
+                form_label(ui, t.tr(Key::SpeciesSmellOverride));
                 if ui.checkbox(&mut override_smell, "").changed() {
                     species.food_smell_radius =
                         override_smell.then_some(self.config.food_smell_radius);
                 }
                 ui.end_row();
                 if let Some(radius) = species.food_smell_radius.as_mut() {
-                    ui.label(t.tr(Key::FoodSmellRadius));
-                    ui.add(egui::Slider::new(radius, 1.0..=1000.0));
+                    form_label(ui, t.tr(Key::FoodSmellRadius));
+                    if ui.add(egui::Slider::new(radius, 1.0..=1000.0)).changed() {
+                        self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
+                    }
                     ui.end_row();
                 }
-                ui.label(t.tr(Key::ActiveFrom));
+                form_label(ui, t.tr(Key::ActiveFrom));
                 ui.add(egui::DragValue::new(&mut species.active_hours[0]).range(0..=23));
                 ui.end_row();
-                ui.label(t.tr(Key::ActiveTo));
+                form_label(ui, t.tr(Key::ActiveTo));
                 ui.add(egui::DragValue::new(&mut species.active_hours[1]).range(0..=23));
                 ui.end_row();
-                ui.label(t.tr(Key::TailGlyph));
-                ui.text_edit_singleline(&mut species.tail_glyph);
+                form_label(ui, t.tr(Key::TailGlyph));
+                ui.add_sized(
+                    [125.0, 22.0],
+                    egui::TextEdit::singleline(&mut species.tail_glyph),
+                );
                 ui.end_row();
-                ui.label(t.tr(Key::BodyGlyph));
-                ui.text_edit_singleline(&mut species.body_glyph);
+                form_label(ui, t.tr(Key::BodyGlyph));
+                ui.add_sized(
+                    [125.0, 22.0],
+                    egui::TextEdit::singleline(&mut species.body_glyph),
+                );
                 ui.end_row();
-                ui.label(t.tr(Key::HeadGlyph));
-                ui.text_edit_singleline(&mut species.head_glyph);
+                form_label(ui, t.tr(Key::HeadGlyph));
+                ui.add_sized(
+                    [125.0, 22.0],
+                    egui::TextEdit::singleline(&mut species.head_glyph),
+                );
+                ui.end_row();
+                form_label(ui, t.tr(Key::TailColor));
+                ui.color_edit_button_srgba_unmultiplied(&mut species.tail_color);
+                ui.end_row();
+                form_label(ui, t.tr(Key::BodyColor));
+                ui.color_edit_button_srgba_unmultiplied(&mut species.body_color);
+                ui.end_row();
+                form_label(ui, t.tr(Key::HeadColor));
+                ui.color_edit_button_srgba_unmultiplied(&mut species.head_color);
+                ui.end_row();
+                form_label(ui, t.tr(Key::AccentColor));
+                ui.color_edit_button_srgba_unmultiplied(&mut species.accent_color);
                 ui.end_row();
             });
-        color_editor(ui, t.tr(Key::TailColor), &mut species.tail_color);
-        color_editor(ui, t.tr(Key::BodyColor), &mut species.body_color);
-        color_editor(ui, t.tr(Key::HeadColor), &mut species.head_color);
-        color_editor(ui, t.tr(Key::AccentColor), &mut species.accent_color);
         ui.small(t.tr(Key::FishLimit));
+    }
+
+    fn aquarium_preview(&mut self, ui: &mut egui::Ui) {
+        let t = I18n(&self.config.language);
+        ui.horizontal(|ui| {
+            ui.heading(t.tr(Key::Preview));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(t.tr(Key::ClearFood)).clicked() {
+                    self.sandbox.food.clear();
+                }
+                egui::ComboBox::from_id_salt("preview_species_mode")
+                    .selected_text(if self.sandbox.selected_only {
+                        t.tr(Key::SelectedOnly)
+                    } else {
+                        t.tr(Key::AllSpecies)
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.sandbox.selected_only,
+                            true,
+                            t.tr(Key::SelectedOnly),
+                        );
+                        ui.selectable_value(
+                            &mut self.sandbox.selected_only,
+                            false,
+                            t.tr(Key::AllSpecies),
+                        );
+                    });
+            });
+        });
+        let size = egui::vec2(
+            ui.available_width().max(1.0),
+            ui.available_height().max(100.0),
+        );
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        self.sandbox.sync(&self.config.species, self.selected, size);
+        if response.clicked() {
+            if let Some(position) = response.interact_pointer_pos() {
+                self.sandbox
+                    .feed(position.x - rect.min.x, position.y - rect.min.y);
+            }
+        }
+        let runtime: Vec<Species> = self
+            .config
+            .species
+            .iter()
+            .enumerate()
+            .map(|(index, item)| item.to_runtime(index))
+            .collect();
+        self.sandbox.step(
+            &self.config.species,
+            &runtime,
+            self.config.food_smell_radius,
+            size,
+        );
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 8.0, egui::Color32::from_rgb(15, 35, 55));
+        for food in &self.sandbox.food {
+            painter.circle_filled(
+                rect.min + egui::vec2(food.x, food.y),
+                2.5,
+                egui::Color32::from_rgb(255, 203, 115),
+            );
+        }
+        for fish in &self.sandbox.fish {
+            if self.sandbox.smell_hint_until > Instant::now() && fish.species_id == self.selected {
+                let radius = self.config.species[fish.species_id]
+                    .food_smell_radius
+                    .unwrap_or(self.config.food_smell_radius);
+                painter.circle_stroke(
+                    rect.min + egui::vec2(fish.screen_x, fish.screen_y),
+                    radius,
+                    egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(140, 210, 225, 38),
+                    ),
+                );
+            }
+            paint_preview_fish(
+                &painter,
+                rect.min,
+                fish,
+                &self.config.species[fish.species_id],
+                &runtime[fish.species_id],
+            );
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(50));
+    }
+
+    fn aquarium(&mut self, ui: &mut egui::Ui) {
+        let width = ui.available_width();
+        let height = ui.available_height();
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2((width * 0.4).max(280.0), height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("species_controls_scroll")
+                        .show(ui, |ui| {
+                            self.aquarium_controls(ui);
+                        });
+                },
+            );
+            ui.separator();
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| self.aquarium_preview(ui),
+            );
+        });
     }
 
     fn apps(&mut self, ui: &mut egui::Ui) {
@@ -1127,21 +1463,44 @@ impl eframe::App for FishUi {
                 });
             });
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                0 => self.aquarium(ui),
-                1 => self.apps(ui),
-                2 => self.effects(ui),
-                _ => self.system(ui),
-            });
-        });
         egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
             ui.horizontal(|ui| {
+                let accent = self.config.species[self.selected].accent_color;
+                let accent_fill = egui::Color32::from_rgb(accent[0], accent[1], accent[2]);
+                let accent_text =
+                    if u16::from(accent[0]) * 3 + u16::from(accent[1]) * 6 + u16::from(accent[2])
+                        > 1400
+                    {
+                        egui::Color32::BLACK
+                    } else {
+                        egui::Color32::WHITE
+                    };
                 if ui
-                    .button(I18n(&self.config.language).tr(Key::SaveApply))
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(I18n(&self.config.language).tr(Key::SaveApply))
+                                .color(accent_text)
+                                .strong(),
+                        )
+                        .fill(accent_fill),
+                    )
                     .clicked()
                 {
                     self.confirm_apply = true;
+                }
+                if ui
+                    .button(I18n(&self.config.language).tr(Key::Reset))
+                    .clicked()
+                {
+                    match config::load_or_create(&self.path) {
+                        Ok(saved) => {
+                            self.config = saved;
+                            self.selected = self.selected.min(self.config.species.len() - 1);
+                            self.sandbox.reset();
+                            self.status = None;
+                        }
+                        Err(error) => self.set_error(error.to_string()),
+                    }
                 }
                 if let Some(status) = &self.status {
                     let t = I18n(&self.config.language);
@@ -1192,6 +1551,17 @@ impl eframe::App for FishUi {
                     ui.label(I18n(&self.config.language).tr(Key::Unsaved));
                 }
             });
+        });
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.tab == 0 {
+                self.aquarium(ui);
+            } else {
+                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                    1 => self.apps(ui),
+                    2 => self.effects(ui),
+                    _ => self.system(ui),
+                });
+            }
         });
         if self.confirm_apply {
             let mut confirm = false;
@@ -1341,6 +1711,46 @@ pub fn run() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sandbox_tracks_unsaved_counts_and_food_detection() {
+        let mut first = config::SpeciesConfig::default();
+        first.count = 2;
+        first.food_smell_radius = Some(80.0);
+        let mut second = first.clone();
+        second.count = 3;
+        let species = vec![first, second];
+        let size = egui::vec2(500.0, 300.0);
+        let mut sandbox = AquariumSandbox::new();
+        sandbox.sync(&species, 0, size);
+        assert_eq!(sandbox.fish.len(), 2);
+        sandbox.selected_only = false;
+        sandbox.sync(&species, 0, size);
+        assert_eq!(sandbox.fish.len(), 5);
+        sandbox.selected_only = true;
+        sandbox.sync(&species, 0, size);
+        sandbox.fish[0].screen_x = 50.0;
+        sandbox.fish[0].screen_y = 50.0;
+        sandbox.food.push(Food {
+            id: 42,
+            x: 80.0,
+            y: 50.0,
+            vx: 0.0,
+            vy: 0.0,
+            container_path: PathBuf::from(PREVIEW_CONTAINER),
+            owner_window_id: None,
+            age: 0.0,
+        });
+        sandbox.last_step -= Duration::from_millis(50);
+        let runtime: Vec<_> = species
+            .iter()
+            .enumerate()
+            .map(|(index, item)| item.to_runtime(index))
+            .collect();
+        sandbox.step(&species, &runtime, 20.0, size);
+        assert_eq!(sandbox.fish[0].target_food_id, Some(42));
+    }
+
     #[test]
     fn both_languages_have_every_translation() {
         assert_eq!(TEXT.len(), Key::Restarting as usize + 1);
