@@ -25,7 +25,7 @@
 
 ![Fish swimming across a transparent desktop aquarium above the taskbar](assets/picture/desktop.png)
 
-> **Platform status:** The aquarium daemon supports Linux X11 and Windows. Installer-based updates are available from the settings UI for `.deb` and Inno Setup installations.
+> **Platform status:** The aquarium daemon supports Linux X11 and Windows. The settings UI and `--update` command install newer releases.
 
 ## Features
 
@@ -65,13 +65,13 @@ A **full X11/Xorg session** is required, with X11 SHAPE, XInput2, an EWMH window
 
 The Desktop path comes from `xdg-user-dir DESKTOP` when available, with `~/Desktop` as the fallback. The configured path must exist.
 
-The UI's **Check for updates** button downloads the newest `.deb`, installs it through `pkexec apt-get`, and relaunches the daemon and UI. This requires a package installation at `/usr/bin/khoai-fish`.
+In the settings UI, **Check for updates** shows the latest release and enables **Update Now** when a newer version is available. System `.deb` installations update through `pkexec apt-get`; portable Linux installations extract both binaries from the release package and swap them in place. Both paths restart the daemon and UI.
 
 ### Windows
 
 Run `khoai-fish-setup.exe` to install both binaries under `%LOCALAPPDATA%\khoai-fish` without an administrator prompt. Setup creates Start Menu and Desktop shortcuts and launches the aquarium and settings UI. **Start with session** creates or removes `khoai-fish.bat` in the Windows Startup folder.
 
-The UI's **Check for updates** button downloads and runs the latest installer silently while showing update progress. Windows daemon mode tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes.
+**Update Now** downloads and runs the latest installer silently, then restarts the aquarium and UI. Windows daemon mode tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes.
 
 ## Configuration & UI
 
@@ -86,7 +86,9 @@ The UI's **Check for updates** button downloads and runs the latest installer si
 | Aquarium & Species | Live ASCII preview; name, count, size, speed, archetype, global `food_smell_radius` and per-species override, active hours, head/body/tail glyphs, and RGBA colors. |
 | Apps & Folders | Visible application windows with process and title labels, custom window classes, `FullWindow` or `TitlebarOnly` mode, priority folders, and recent-visit weighting. |
 | Effects | FPS, idle delay, feeding, bubbles, resize ejection, cursor radius, and dive probability. |
-| System & Update | Desktop path, session autostart, live Running/Paused/Stopped status, Save Config, Pause/Resume, Start/Stop Aquarium, and installer-based updates. |
+| System & Updates | Desktop path, session autostart, live Running/Paused/Stopped status, Save Config, Pause/Resume, Start/Stop Aquarium, current/latest versions, and Update Now. |
+
+The update view shows a progress bar and checking, download, installation, and restart stages in English or Vietnamese.
 
 **EN / VI** switches languages immediately. **Save Config** writes JSON and hot-reloads the daemon while preserving fish state; **Pause/Resume** persists the paused setting; **Stop/Start Aquarium** preserves state across daemon restarts. **Save & Apply (Reset)** asks for confirmation before clearing saved fish state and spawning a new population. Direct JSON edits also hot-reload. Changing the Desktop path requires restarting the daemon. The UI saves to the default config path even if the daemon uses `--config`.
 
@@ -126,6 +128,8 @@ Glyphs stay upright while their positions tilt and undulate. The renderer select
 ```text
 khoai-fish
 khoai-fish-ui
+khoai-fish --update
+khoai-fish-ui --update
 khoai-fish --daemon [--config PATH] [--species PATH] [--debug-windows]
 ```
 
@@ -133,6 +137,7 @@ khoai-fish --daemon [--config PATH] [--species PATH] [--debug-windows]
 | --- | --- |
 | No arguments or `khoai-fish-ui` | Open the bilingual configuration GUI. |
 | `--daemon` | Run the aquarium without opening the GUI. |
+| `--update` | Check GitHub Releases and install a newer version using the platform installer. |
 | `--config PATH` | Load and watch an alternate shared config file on Linux. |
 | `--species PATH` | Load a legacy species JSON asset for this session; it does not overwrite the shared config. |
 | `--debug-windows` | Log changing X11 window diagnostics to stderr. |
