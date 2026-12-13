@@ -33,6 +33,18 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
+pub fn autostart_daemon_path() -> std::io::Result<std::path::PathBuf> {
+    let current = std::env::current_exe()?.canonicalize()?;
+    if matches!(
+        current.to_str(),
+        Some("/usr/bin/khoai-fish" | "/usr/bin/khoai-fish-ui")
+    ) && Path::new("/usr/bin/khoai-fish").is_file()
+    {
+        return Ok("/usr/bin/khoai-fish".into());
+    }
+    crate::core::daemon::binary_path()
+}
+
 struct ShapeFallback {
     pixmap: u32,
     gc: u32,

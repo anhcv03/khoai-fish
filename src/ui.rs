@@ -4,10 +4,12 @@ use khoai_fish::core::{
     daemon,
     sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset},
     types::BehaviorArchetype,
+    updater::{self, UpdateOutcome, UpdateStage},
 };
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
@@ -84,13 +86,23 @@ enum Key {
     ConfigMigrated,
     ConfigBackedUp,
     PrioritizeFrequent,
+    Updating,
+    UpToDate,
+    UpdateInstalled,
+    CurrentVersion,
+    LatestVersion,
+    UpdateNow,
+    CheckingRelease,
+    DownloadingInstaller,
+    InstallingUpdate,
+    Restarting,
 }
 
 const TEXT: &[(&str, &str)] = &[
     ("Aquarium & Species", "Bể Cá & Loài"),
     ("Apps & Folders", "Ứng Dụng & Thư Mục"),
     ("Effects", "Hiệu Ứng"),
-    ("System & Update", "Hệ Thống & Cập Nhật"),
+    ("System & Updates", "Hệ Thống & Cập Nhật"),
     ("Species", "Loài"),
     ("Live preview", "Xem trước trực tiếp"),
     ("Add species", "Thêm loài"),
@@ -148,8 +160,8 @@ const TEXT: &[(&str, &str)] = &[
     ),
     ("Maximum total: 1000 fish", "Tối đa: 1000 con cá"),
     (
-        "Opens the latest release page in your browser.",
-        "Mở trang bản phát hành mới nhất trong trình duyệt.",
+        "Installs the latest native release package.",
+        "Cài đặt gói phát hành mới nhất.",
     ),
     ("Confirm Aquarium Reset", "Xác nhận đặt lại bể cá"),
     (
@@ -175,6 +187,16 @@ const TEXT: &[(&str, &str)] = &[
         "Đã sao lưu cấu hình cũ vào",
     ),
     ("Prioritize recently visited apps & folders", "Ưu tiên ứng dụng & thư mục vừa truy cập"),
+    ("Updating", "Đang cập nhật"),
+    ("Already up to date", "Đã là phiên bản mới nhất"),
+    ("Update installed", "Đã cài đặt bản cập nhật"),
+    ("Current version", "Phiên bản hiện tại"),
+    ("Latest version", "Phiên bản mới nhất"),
+    ("Update Now", "Cập nhật ngay"),
+    ("Checking release...", "Đang kiểm tra bản phát hành..."),
+    ("Downloading installer...", "Đang tải trình cài đặt..."),
+    ("Installing update...", "Đang cài đặt bản cập nhật..."),
+    ("Restarting...", "Đang khởi động lại..."),
 ];
 
 struct I18n<'a>(&'a str);
@@ -420,6 +442,19 @@ enum Status {
     BackedUp(PathBuf),
 }
 
+enum UpdateEvent {
+    Progress(UpdateStage),
+    Done(Result<UpdateOutcome, String>),
+}
+
+enum VersionStatus {
+    Idle,
+    Checking,
+    Current,
+    Available(String),
+    Error(String),
+}
+
 struct FishUi {
     config: AppConfig,
     path: PathBuf,
@@ -431,6 +466,10 @@ struct FishUi {
     last_notice_check: Instant,
     last_detection_refresh: Instant,
     confirm_apply: bool,
+    update_rx: Option<Receiver<UpdateEvent>>,
+    update_stage: Option<UpdateStage>,
+    version_rx: Option<Receiver<Result<Option<String>, String>>>,
+    version_status: VersionStatus,
 }
 
 impl FishUi {
@@ -459,6 +498,10 @@ impl FishUi {
             status,
             last_notice_check: Instant::now(),
             last_detection_refresh: Instant::now(),
+            update_rx: None,
+            update_stage: None,
+            version_rx: None,
+            version_status: VersionStatus::Idle,
             confirm_apply: false,
         })
     }
@@ -795,15 +838,70 @@ impl FishUi {
         if let Err(error) = paused {
             ui.label(format!("{}: {error}", t.tr(Key::Error)));
         }
-        if ui
-            .button(t.tr(Key::CheckUpdates))
-            .on_hover_text(t.tr(Key::UpdateHint))
-            .clicked()
-        {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(
-                "https://github.com/khoai-tay-lab/khoai-fish/releases/latest",
-            ));
+        ui.separator();
+        ui.label(format!(
+            "{}: {}",
+            t.tr(Key::CurrentVersion),
+            env!("CARGO_PKG_VERSION")
+        ));
+        match &self.version_status {
+            VersionStatus::Idle => {}
+            VersionStatus::Checking => {
+                ui.label(t.tr(Key::CheckingRelease));
+            }
+            VersionStatus::Current => {
+                ui.label(t.tr(Key::UpToDate));
+            }
+            VersionStatus::Available(version) => {
+                ui.label(format!("{}: {version}", t.tr(Key::LatestVersion)));
+            }
+            VersionStatus::Error(error) => {
+                ui.label(format!("{}: {error}", t.tr(Key::Error)));
+            }
         }
+        ui.horizontal(|ui| {
+            if ui.button(t.tr(Key::CheckUpdates)).clicked() {
+                self.check_version();
+            }
+            if ui
+                .add_enabled(
+                    matches!(self.version_status, VersionStatus::Available(_)),
+                    egui::Button::new(t.tr(Key::UpdateNow)).min_size(egui::vec2(160.0, 34.0)),
+                )
+                .on_hover_text(t.tr(Key::UpdateHint))
+                .clicked()
+            {
+                self.start_update();
+            }
+        });
+    }
+
+    fn check_version(&mut self) {
+        if self.version_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.version_rx = Some(rx);
+        self.version_status = VersionStatus::Checking;
+        std::thread::spawn(move || {
+            let result = updater::check_latest().map_err(|error| error.to_string());
+            let _ = tx.send(result);
+        });
+    }
+
+    fn start_update(&mut self) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_stage = Some(UpdateStage::Checking);
+        std::thread::spawn(move || {
+            let result = updater::update(|stage| {
+                let _ = tx.send(UpdateEvent::Progress(stage));
+            });
+            let _ = tx.send(UpdateEvent::Done(result.map_err(|error| error.to_string())));
+        });
     }
 
     fn set_error(&mut self, error: impl std::fmt::Display) {
@@ -889,6 +987,100 @@ fn mode_combo(ui: &mut egui::Ui, lang: &str, class: &str, mode: &mut WindowMode)
 
 impl eframe::App for FishUi {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let mut events = Vec::new();
+        let mut disconnected = false;
+        if let Some(receiver) = &self.update_rx {
+            loop {
+                match receiver.try_recv() {
+                    Ok(event) => events.push(event),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for event in events {
+            match event {
+                UpdateEvent::Progress(stage) => self.update_stage = Some(stage),
+                UpdateEvent::Done(result) => {
+                    self.update_rx = None;
+                    self.update_stage = None;
+                    match result {
+                        Ok(UpdateOutcome::Current) => {
+                            self.status = Some(Status::State(Key::UpToDate));
+                            self.version_status = VersionStatus::Current;
+                        }
+                        Ok(UpdateOutcome::Installed) => {
+                            self.status = Some(Status::State(Key::UpdateInstalled));
+                            #[cfg(target_os = "linux")]
+                            match updater::relaunch_ui() {
+                                Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                                Err(error) => self.set_error(error),
+                            }
+                            #[cfg(target_os = "windows")]
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        Err(error) => self.set_error(error),
+                    }
+                }
+            }
+        }
+        if disconnected && self.update_rx.is_some() {
+            self.update_rx = None;
+            self.update_stage = None;
+            self.set_error("Update process stopped");
+        }
+        if self.update_rx.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if let Some(receiver) = &self.version_rx {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.version_rx = None;
+                    self.version_status = match result {
+                        Ok(Some(version)) => VersionStatus::Available(version),
+                        Ok(None) => VersionStatus::Current,
+                        Err(error) => VersionStatus::Error(error),
+                    };
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.version_rx = None;
+                    self.version_status = VersionStatus::Error("Release check stopped".into());
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if self.tab == 3 && matches!(self.version_status, VersionStatus::Idle) {
+            self.check_version();
+        }
+        if self.version_rx.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        if let Some(stage) = self.update_stage {
+            let t = I18n(&self.config.language);
+            let (value, key) = match stage {
+                UpdateStage::Checking => (0.10, Key::CheckingRelease),
+                UpdateStage::Downloading => (0.35, Key::DownloadingInstaller),
+                UpdateStage::Installing => (0.75, Key::InstallingUpdate),
+                UpdateStage::Restarting => (0.95, Key::Restarting),
+            };
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(180.0);
+                    ui.add(egui::Spinner::new().size(36.0));
+                    ui.heading(t.tr(Key::Updating));
+                    ui.add(
+                        egui::ProgressBar::new(value)
+                            .desired_width(420.0)
+                            .animate(true),
+                    );
+                    ui.label(t.tr(key));
+                });
+            });
+            return;
+        }
         if self.tab == 1 && self.last_detection_refresh.elapsed() >= Duration::from_secs(5) {
             self.detected_classes = detect_window_classes();
             self.last_detection_refresh = Instant::now();
@@ -1067,7 +1259,7 @@ fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     let entry = directory.join("khoai-fish.desktop");
     if enabled {
         std::fs::create_dir_all(&directory)?;
-        let daemon = std::env::current_exe()?.canonicalize()?;
+        let daemon = khoai_fish::platform::linux::autostart_daemon_path()?;
         let escaped = daemon
             .display()
             .to_string()
@@ -1100,7 +1292,7 @@ fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or("Invalid config path")?,
         )?;
         std::fs::create_dir_all(daemon::state_dir()?)?;
-        let daemon = std::env::current_exe()?.canonicalize()?;
+        let daemon = daemon::binary_path()?;
         std::fs::write(
             script,
             format!(
@@ -1151,7 +1343,7 @@ mod tests {
     use super::*;
     #[test]
     fn both_languages_have_every_translation() {
-        assert_eq!(TEXT.len(), Key::PrioritizeFrequent as usize + 1);
+        assert_eq!(TEXT.len(), Key::Restarting as usize + 1);
         for index in 0..TEXT.len() {
             assert!(!TEXT[index].0.trim().is_empty(), "English key {index}");
             assert!(!TEXT[index].1.trim().is_empty(), "Vietnamese key {index}");

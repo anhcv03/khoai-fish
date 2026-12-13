@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=khoai-fish
+Comment=Desktop ASCII aquarium settings
+Exec=khoai-fish-ui
+Icon=khoai-fish
+Categories=Settings;Graphics;
+Terminal=false

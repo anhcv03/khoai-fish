@@ -1,7 +1,22 @@
 [package]
 name = "khoai-fish"
-version = "0.1.12"
+version = "0.2.0"
 edition = "2021"
+description = "Desktop ASCII aquarium for Linux and Windows"
+license = "MIT"
+
+[package.metadata.deb]
+maintainer = "khoai-tay-lab <khoai-tay-lab@users.noreply.github.com>"
+revision = ""
+section = "graphics"
+priority = "optional"
+depends = "$auto, curl, pkexec"
+assets = [
+    ["target/release/khoai-fish", "usr/bin/", "755"],
+    ["target/release/khoai-fish-ui", "usr/bin/", "755"],
+    ["packaging/linux/khoai-fish-ui.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/khoai-fish.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
@@ -15,6 +30,10 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 [[bin]]
 name = "khoai-fish"
 path = "src/main.rs"
+
+[[bin]]
+name = "khoai-fish-ui"
+path = "src/bin/khoai-fish-ui.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 signal-hook = "0.3"
