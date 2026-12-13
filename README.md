@@ -25,7 +25,7 @@
 
 ![Fish swimming across a transparent desktop aquarium above the taskbar](assets/picture/desktop.png)
 
-> **Platform status:** The aquarium daemon supports Linux X11 and Windows. The `--update` CLI option is not implemented; reinstall the latest release file to update. The UI's update button opens the release page.
+> **Platform status:** The aquarium daemon supports Linux X11 and Windows. Installer-based updates are available from the settings UI for `.deb` and Inno Setup installations.
 
 ## Features
 
@@ -44,40 +44,40 @@ Defaults: 75 fish at 30 FPS. Supported ranges: 1–1,000 fish and 1–120 FPS.
 
 ### Prebuilt release files
 
-Download the x86-64 files from [GitHub Releases](https://github.com/khoai-tay-lab/khoai-fish/releases). A release must be published before the `latest/download` links work.
+Download the installer for your platform from [GitHub Releases](https://github.com/khoai-tay-lab/khoai-fish/releases).
 
-| Platform | Unified executable |
+| Platform | Installer |
 | --- | --- |
-| Linux X11 | [`khoai-fish-linux-x86_64`](https://github.com/khoai-tay-lab/khoai-fish/releases/latest/download/khoai-fish-linux-x86_64) |
-| Windows | [`khoai-fish-windows-x86_64.exe`](https://github.com/khoai-tay-lab/khoai-fish/releases/latest/download/khoai-fish-windows-x86_64.exe) |
+| Debian/Ubuntu x86-64 | `khoai-fish_<version>_amd64.deb` |
+| Windows x86-64 | [`khoai-fish-setup.exe`](https://github.com/khoai-tay-lab/khoai-fish/releases/latest/download/khoai-fish-setup.exe) |
 
 ### Linux X11
 
-Install the executable into `~/.local/bin` with one command:
+Install the downloaded `.deb` with:
 
 ```sh
-mkdir -p "$HOME/.local/bin" && curl -fsSL https://github.com/khoai-tay-lab/khoai-fish/releases/latest/download/khoai-fish-linux-x86_64 -o "$HOME/.local/bin/khoai-fish" && chmod +x "$HOME/.local/bin/khoai-fish"
+sudo apt-get install ./khoai-fish_*_amd64.deb
 ```
 
-Run `~/.local/bin/khoai-fish` to open the configurator. **Start with session** is enabled by default for new configurations. Confirm **Save & Apply (Reset)** to write `~/.config/autostart/khoai-fish.desktop` and start the aquarium in daemon mode. For a foreground daemon run, use `~/.local/bin/khoai-fish --daemon`. Add `~/.local/bin` to `PATH` if desired.
+Launch `khoai-fish-ui` from the application menu or terminal. **Start with session** is enabled by default for new configurations. Confirm **Save & Apply (Reset)** to write `~/.config/autostart/khoai-fish.desktop` and start the aquarium. For a foreground daemon run, use `khoai-fish --daemon`.
 
 A **full X11/Xorg session** is required, with X11 SHAPE, XInput2, an EWMH window manager, an existing Desktop directory, and a compositor for ARGB transparency. Wayland and XWayland sessions are rejected: X11 cannot enumerate native Wayland windows to clip the overlay safely. Changing `DISPLAY` or running only this app through XWayland does not solve that limit.
 
 The Desktop path comes from `xdg-user-dir DESKTOP` when available, with `~/Desktop` as the fallback. The configured path must exist.
 
-Run the install command again to replace the executable with the latest release. `khoai-fish --update` is not available.
+The UI's **Check for updates** button downloads the newest `.deb`, installs it through `pkexec apt-get`, and relaunches the daemon and UI. This requires a package installation at `/usr/bin/khoai-fish`.
 
 ### Windows
 
-Download `khoai-fish-windows-x86_64.exe` and rename it to `khoai-fish.exe`. Double-click it to open the configuration window; its **EN / VI** switch changes language immediately. Confirm **Save & Apply (Reset)** to write the Windows configuration file. **Start with session** creates or removes `khoai-fish.bat` in the Windows Startup folder, which launches the same executable with `--daemon`.
+Run `khoai-fish-setup.exe` to install both binaries under `%LOCALAPPDATA%\khoai-fish` without an administrator prompt. Setup creates Start Menu and Desktop shortcuts and launches the aquarium and settings UI. **Start with session** creates or removes `khoai-fish.bat` in the Windows Startup folder.
 
-Windows daemon mode creates a topmost transparent overlay across the primary monitor. It tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes. To update the app, replace the downloaded file. The UI update button opens the release page; `--update` does not perform an update.
+The UI's **Check for updates** button downloads and runs the latest installer silently while showing update progress. Windows daemon mode tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes.
 
 ## Configuration & UI
 
 ### Visual configuration
 
-The single `khoai-fish` executable opens the bilingual `EN` / `VI` settings UI by default and runs the aquarium with `--daemon`. The preview updates as you edit species.
+`khoai-fish-ui` opens the bilingual `EN` / `VI` settings UI; `khoai-fish --daemon` runs the aquarium. `khoai-fish` without arguments also opens the UI for compatibility. The preview updates as you edit species.
 
 ![Bilingual khoai-fish settings window with live ASCII preview and species controls](assets/picture/app.png)
 
@@ -86,7 +86,7 @@ The single `khoai-fish` executable opens the bilingual `EN` / `VI` settings UI b
 | Aquarium & Species | Live ASCII preview; name, count, size, speed, archetype, global `food_smell_radius` and per-species override, active hours, head/body/tail glyphs, and RGBA colors. |
 | Apps & Folders | Visible application windows with process and title labels, custom window classes, `FullWindow` or `TitlebarOnly` mode, priority folders, and recent-visit weighting. |
 | Effects | FPS, idle delay, feeding, bubbles, resize ejection, cursor radius, and dive probability. |
-| System & Update | Desktop path, session autostart, live Running/Paused/Stopped status, Save Config, Pause/Resume, Start/Stop Aquarium, and a link to the latest release. |
+| System & Update | Desktop path, session autostart, live Running/Paused/Stopped status, Save Config, Pause/Resume, Start/Stop Aquarium, and installer-based updates. |
 
 **EN / VI** switches languages immediately. **Save Config** writes JSON and hot-reloads the daemon while preserving fish state; **Pause/Resume** persists the paused setting; **Stop/Start Aquarium** preserves state across daemon restarts. **Save & Apply (Reset)** asks for confirmation before clearing saved fish state and spawning a new population. Direct JSON edits also hot-reload. Changing the Desktop path requires restarting the daemon. The UI saves to the default config path even if the daemon uses `--config`.
 
@@ -125,18 +125,18 @@ Glyphs stay upright while their positions tilt and undulate. The renderer select
 
 ```text
 khoai-fish
+khoai-fish-ui
 khoai-fish --daemon [--config PATH] [--species PATH] [--debug-windows]
 ```
 
 | Option | Behavior |
 | --- | --- |
-| No arguments | Open the bilingual configuration GUI. |
+| No arguments or `khoai-fish-ui` | Open the bilingual configuration GUI. |
 | `--daemon` | Run the aquarium without opening the GUI. |
 | `--config PATH` | Load and watch an alternate shared config file on Linux. |
 | `--species PATH` | Load a legacy species JSON asset for this session; it does not overwrite the shared config. |
 | `--debug-windows` | Log changing X11 window diagnostics to stderr. |
 | `--help` | Show usage. |
-| `--update` | Not implemented. Reinstall the latest release files instead. |
 
 Example:
 
@@ -157,14 +157,14 @@ cargo test
 cargo build --release
 ```
 
-The output is `target/release/khoai-fish`. Regular unit tests do not open an overlay. Build the Windows executable natively with the MSVC Rust toolchain and Visual Studio C++ Build Tools, as the release workflow does on `windows-latest`:
+The outputs are `target/release/khoai-fish` and `target/release/khoai-fish-ui`. Run `cargo deb` to create the Debian package. Regular unit tests do not open an overlay. Build the Windows binaries natively with the MSVC Rust toolchain and Visual Studio C++ Build Tools:
 
 ```powershell
 cargo test
 cargo build --release
 ```
 
-The output is `target\release\khoai-fish.exe`.
+The outputs are `target\release\khoai-fish.exe` and `target\release\khoai-fish-ui.exe`. Inno Setup compiles `packaging/windows/khoai-fish.iss` into `dist\khoai-fish-setup.exe`. Version tags (`v*`) trigger the release workflow to publish both installers.
 
 The ignored pixel-clearing tests require a composited X11 session:
 

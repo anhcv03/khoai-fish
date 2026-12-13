@@ -4,10 +4,12 @@ use khoai_fish::core::{
     daemon,
     sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset},
     types::BehaviorArchetype,
+    updater::{self, UpdateOutcome, UpdateStage},
 };
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
 };
 
@@ -84,6 +86,9 @@ enum Key {
     ConfigMigrated,
     ConfigBackedUp,
     PrioritizeFrequent,
+    Updating,
+    UpToDate,
+    UpdateInstalled,
 }
 
 const TEXT: &[(&str, &str)] = &[
@@ -148,8 +153,8 @@ const TEXT: &[(&str, &str)] = &[
     ),
     ("Maximum total: 1000 fish", "Tối đa: 1000 con cá"),
     (
-        "Opens the latest release page in your browser.",
-        "Mở trang bản phát hành mới nhất trong trình duyệt.",
+        "Installs the latest native release package.",
+        "Cài đặt gói phát hành mới nhất.",
     ),
     ("Confirm Aquarium Reset", "Xác nhận đặt lại bể cá"),
     (
@@ -175,6 +180,9 @@ const TEXT: &[(&str, &str)] = &[
         "Đã sao lưu cấu hình cũ vào",
     ),
     ("Prioritize recently visited apps & folders", "Ưu tiên ứng dụng & thư mục vừa truy cập"),
+    ("Updating", "Đang cập nhật"),
+    ("Already up to date", "Đã là phiên bản mới nhất"),
+    ("Update installed", "Đã cài đặt bản cập nhật"),
 ];
 
 struct I18n<'a>(&'a str);
@@ -420,6 +428,11 @@ enum Status {
     BackedUp(PathBuf),
 }
 
+enum UpdateEvent {
+    Progress(UpdateStage),
+    Done(Result<UpdateOutcome, String>),
+}
+
 struct FishUi {
     config: AppConfig,
     path: PathBuf,
@@ -431,6 +444,8 @@ struct FishUi {
     last_notice_check: Instant,
     last_detection_refresh: Instant,
     confirm_apply: bool,
+    update_rx: Option<Receiver<UpdateEvent>>,
+    update_stage: Option<UpdateStage>,
 }
 
 impl FishUi {
@@ -459,6 +474,8 @@ impl FishUi {
             status,
             last_notice_check: Instant::now(),
             last_detection_refresh: Instant::now(),
+            update_rx: None,
+            update_stage: None,
             confirm_apply: false,
         })
     }
@@ -800,10 +817,23 @@ impl FishUi {
             .on_hover_text(t.tr(Key::UpdateHint))
             .clicked()
         {
-            ui.ctx().open_url(egui::OpenUrl::new_tab(
-                "https://github.com/khoai-tay-lab/khoai-fish/releases/latest",
-            ));
+            self.start_update();
         }
+    }
+
+    fn start_update(&mut self) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_stage = Some(UpdateStage::Checking);
+        std::thread::spawn(move || {
+            let result = updater::update(|stage| {
+                let _ = tx.send(UpdateEvent::Progress(stage));
+            });
+            let _ = tx.send(UpdateEvent::Done(result.map_err(|error| error.to_string())));
+        });
     }
 
     fn set_error(&mut self, error: impl std::fmt::Display) {
@@ -889,6 +919,37 @@ fn mode_combo(ui: &mut egui::Ui, lang: &str, class: &str, mode: &mut WindowMode)
 
 impl eframe::App for FishUi {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let events: Vec<_> = self
+            .update_rx
+            .as_ref()
+            .map(|receiver| receiver.try_iter().collect())
+            .unwrap_or_default();
+        for event in events {
+            match event {
+                UpdateEvent::Progress(stage) => self.update_stage = Some(stage),
+                UpdateEvent::Done(result) => {
+                    self.update_rx = None;
+                    self.update_stage = None;
+                    match result {
+                        Ok(UpdateOutcome::Current) => {
+                            self.status = Some(Status::State(Key::UpToDate))
+                        }
+                        Ok(UpdateOutcome::Installed) => {
+                            self.status = Some(Status::State(Key::UpdateInstalled));
+                            #[cfg(target_os = "linux")]
+                            match std::process::Command::new("/usr/bin/khoai-fish-ui").spawn() {
+                                Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                                Err(error) => self.set_error(error),
+                            }
+                        }
+                        Err(error) => self.set_error(error),
+                    }
+                }
+            }
+        }
+        if self.update_rx.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         if self.tab == 1 && self.last_detection_refresh.elapsed() >= Duration::from_secs(5) {
             self.detected_classes = detect_window_classes();
             self.last_detection_refresh = Instant::now();
@@ -936,12 +997,29 @@ impl eframe::App for FishUi {
             });
         });
         egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                0 => self.aquarium(ui),
-                1 => self.apps(ui),
-                2 => self.effects(ui),
-                _ => self.system(ui),
-            });
+            if let Some(stage) = self.update_stage {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(180.0);
+                    ui.add(egui::Spinner::new().size(36.0));
+                    ui.heading(I18n(&self.config.language).tr(Key::Updating));
+                    let text = match (stage, self.config.language.as_str()) {
+                        (UpdateStage::Checking, "vi") => "Đang kiểm tra bản cập nhật",
+                        (UpdateStage::Downloading, "vi") => "Đang tải trình cài đặt",
+                        (UpdateStage::Installing, "vi") => "Đang cài đặt bản cập nhật",
+                        (UpdateStage::Checking, _) => "Checking for updates",
+                        (UpdateStage::Downloading, _) => "Downloading installer",
+                        (UpdateStage::Installing, _) => "Installing update",
+                    };
+                    ui.label(text);
+                });
+            } else {
+                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                    0 => self.aquarium(ui),
+                    1 => self.apps(ui),
+                    2 => self.effects(ui),
+                    _ => self.system(ui),
+                });
+            }
         });
         egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -1067,7 +1145,7 @@ fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     let entry = directory.join("khoai-fish.desktop");
     if enabled {
         std::fs::create_dir_all(&directory)?;
-        let daemon = std::env::current_exe()?.canonicalize()?;
+        let daemon = khoai_fish::platform::linux::autostart_daemon_path()?;
         let escaped = daemon
             .display()
             .to_string()
@@ -1100,7 +1178,7 @@ fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or("Invalid config path")?,
         )?;
         std::fs::create_dir_all(daemon::state_dir()?)?;
-        let daemon = std::env::current_exe()?.canonicalize()?;
+        let daemon = daemon::binary_path()?;
         std::fs::write(
             script,
             format!(
@@ -1151,7 +1229,7 @@ mod tests {
     use super::*;
     #[test]
     fn both_languages_have_every_translation() {
-        assert_eq!(TEXT.len(), Key::PrioritizeFrequent as usize + 1);
+        assert_eq!(TEXT.len(), Key::UpdateInstalled as usize + 1);
         for index in 0..TEXT.len() {
             assert!(!TEXT[index].0.trim().is_empty(), "English key {index}");
             assert!(!TEXT[index].1.trim().is_empty(), "Vietnamese key {index}");

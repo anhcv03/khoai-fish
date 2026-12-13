@@ -230,7 +230,7 @@ pub fn start() -> io::Result<()> {
     if running_pid()?.is_some() {
         return Ok(());
     }
-    let binary = std::env::current_exe()?.canonicalize()?;
+    let binary = binary_path()?;
     let mut command = Command::new(binary);
     command
         .arg("--daemon")
@@ -287,9 +287,49 @@ pub fn start() -> io::Result<()> {
     }
 }
 
+pub fn binary_path() -> io::Result<PathBuf> {
+    let current = std::env::current_exe()?;
+    #[cfg(target_os = "linux")]
+    let current = installed_path(current);
+    let current = current.canonicalize().unwrap_or(current);
+    let name = current.file_stem().and_then(|name| name.to_str());
+    if name == Some("khoai-fish-ui") {
+        let sibling = current.with_file_name(if cfg!(windows) {
+            "khoai-fish.exe"
+        } else {
+            "khoai-fish"
+        });
+        if sibling.is_file() {
+            return Ok(sibling);
+        }
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "aquarium executable is missing",
+        ));
+    }
+    Ok(current)
+}
+
+#[cfg(target_os = "linux")]
+fn installed_path(path: PathBuf) -> PathBuf {
+    path.to_string_lossy()
+        .strip_suffix(" (deleted)")
+        .map(PathBuf::from)
+        .unwrap_or(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replaced_ui_uses_the_new_installed_path() {
+        assert_eq!(
+            installed_path(PathBuf::from("/usr/bin/khoai-fish-ui (deleted)")),
+            PathBuf::from("/usr/bin/khoai-fish-ui")
+        );
+    }
 
     #[test]
     fn lock_prevents_duplicates_and_replaces_stale_record() {
