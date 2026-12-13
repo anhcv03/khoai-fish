@@ -1,8 +1,11 @@
 use super::*;
 use crate::core::config::{AllowedAppClass, WindowMode};
-use crate::core::sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset};
+use crate::core::sprite::{
+    glyph_rotation_angle, glyph_rotation_bucket, mirrored_glyph, upright_glyph_angle,
+    visual_facing_left, visual_heading, wave_anchor_offset,
+};
 #[cfg(test)]
-use crate::core::sprite::{rotated_offset, MAX_VISUAL_SLOPE};
+use crate::core::sprite::{head_glyph, rotated_offset};
 use crate::core::types::{Fish, Species};
 use crate::core::usage;
 use crate::core::world::{
@@ -228,8 +231,8 @@ fn bucket_scale(bucket: u8) -> f32 {
     [0.75, 1., 1.45][bucket as usize]
 }
 
-fn procedural_glyph_id(glyph: char, bucket: u8) -> u32 {
-    0x110000 + (u32::from(bucket) << 21) + glyph as u32
+fn procedural_glyph_id(glyph: char, bucket: u8, rotation: u8) -> u32 {
+    (u32::from(rotation) << 23) | (u32::from(bucket) << 21) | glyph as u32
 }
 
 fn procedural_ink(glyph: char, x: f32, y: f32) -> bool {
@@ -283,18 +286,22 @@ fn procedural_ink(glyph: char, x: f32, y: f32) -> bool {
     }
 }
 
-fn make_glyph_raster(glyph: char, bucket: u8) -> GlyphRaster {
-    let side = (12. * bucket_scale(bucket)).round() as u16;
+fn make_glyph_raster(glyph: char, bucket: u8, rotation: u8) -> GlyphRaster {
+    let base = 12. * bucket_scale(bucket);
+    let side = (base * std::f32::consts::SQRT_2).ceil() as u16;
     let stride = usize::from(side).div_ceil(4) * 4;
     let mut data = vec![0; stride * usize::from(side)];
+    let angle = glyph_rotation_angle(rotation);
+    let (sin, cos) = angle.sin_cos();
     for py in 0..usize::from(side) {
         for px in 0..usize::from(side) {
             let mut coverage = 0_u16;
             for sy in 0..3 {
                 for sx in 0..3 {
-                    let x = ((px as f32 + (sx as f32 + 0.5) / 3.) / side as f32) * 2. - 1.;
-                    let y = ((py as f32 + (sy as f32 + 0.5) / 3.) / side as f32) * 2. - 1.;
-                    coverage += u16::from(procedural_ink(glyph, x, y));
+                    let x = ((px as f32 + (sx as f32 + 0.5) / 3.) - side as f32 * 0.5) * 2. / base;
+                    let y = ((py as f32 + (sy as f32 + 0.5) / 3.) - side as f32 * 0.5) * 2. / base;
+                    coverage +=
+                        u16::from(procedural_ink(glyph, x * cos + y * sin, -x * sin + y * cos));
                 }
             }
             data[py * stride + px] = (coverage * 255 / 9) as u8;
@@ -1058,14 +1065,15 @@ impl LinuxOverlay {
         y: f32,
         glyph: char,
         bucket: u8,
+        rotation: u8,
         color: u32,
     ) -> Option<PlacedGlyph> {
         let (x, y) = drawing_position(self.bounds, x, y)?;
-        let glyph_id = procedural_glyph_id(glyph, bucket);
+        let glyph_id = procedural_glyph_id(glyph, bucket, rotation);
         let raster = self
             .glyph_rasters
             .entry(glyph_id)
-            .or_insert_with(|| make_glyph_raster(glyph, bucket));
+            .or_insert_with(|| make_glyph_raster(glyph, bucket, rotation));
         Some(PlacedGlyph {
             x,
             y,
@@ -1088,7 +1096,9 @@ impl LinuxOverlay {
         let mut placed = [None; 36];
         let mut count = 0;
         let mut bounds = None;
-        let heading = visual_heading(fish.vx, fish.vy, fish.facing_left);
+        let facing_left = visual_facing_left(fish.vx, fish.facing_left);
+        let heading = visual_heading(fish.vx, fish.vy, facing_left);
+        let rotation = glyph_rotation_bucket(upright_glyph_angle(heading, facing_left));
         let bucket = scale_bucket(species.visual_scale);
         let scale = bucket_scale(bucket);
         let primary = if fish.flare_timer > 0. {
@@ -1119,11 +1129,7 @@ impl LinuxOverlay {
                     continue;
                 }
                 let head = head_index == Some(index);
-                let glyph = if head {
-                    head_glyph(heading, fish.facing_left, glyph)
-                } else {
-                    mirrored_glyph(glyph, fish.facing_left)
-                };
+                let glyph = mirrored_glyph(glyph, facing_left);
                 let (mut dx, mut dy) = wave_anchor_offset(
                     index,
                     len,
@@ -1165,6 +1171,7 @@ impl LinuxOverlay {
                     fish.screen_y + dy,
                     glyph,
                     bucket,
+                    rotation,
                     color,
                 ) {
                     bounds =
@@ -1470,7 +1477,9 @@ impl LinuxOverlay {
         color: u32,
         regions: &[Rect],
     ) -> Result<Option<Rect>> {
-        let Some(item) = self.procedural_placement(x, y, glyph, bucket, color) else {
+        let Some(item) =
+            self.procedural_placement(x, y, glyph, bucket, glyph_rotation_bucket(0.0), color)
+        else {
             return Ok(None);
         };
         let contained = regions.iter().any(|region| {
@@ -3092,13 +3101,12 @@ mod tests {
     }
 
     #[test]
-    fn sprite_wave_pitch_and_mirroring_keep_glyphs_upright() {
+    fn sprite_wave_and_rotation_reach_vertical_headings() {
         assert_eq!(rotated_offset(0, 3, 6., (1., 0.)), (-6., 0.));
         let up = visual_heading(0., -100., false);
         let down_left = visual_heading(-1., 100., true);
-        assert!(up.1 / up.0 >= -MAX_VISUAL_SLOPE - 1e-5);
-        assert!((down_left.1 / down_left.0).abs() <= MAX_VISUAL_SLOPE + 1e-5);
-        assert!(up.0.abs() > 0.7 && down_left.0.abs() > 0.7);
+        assert!(up.0.abs() < 1e-6 && up.1 < -0.999);
+        assert!(down_left.0.abs() < 0.02 && down_left.1 > 0.999);
         assert_eq!(mirrored_glyph('❯', true), '❮');
         assert_eq!(mirrored_glyph('◢', true), '◣');
         assert_eq!(mirrored_glyph('❯', false), '❯');
@@ -3110,13 +3118,17 @@ mod tests {
         assert_eq!(scale_bucket(1.0), 1);
         assert_eq!(scale_bucket(1.45), 2);
         assert_ne!(
-            procedural_glyph_id('\u{20000}', 0),
-            procedural_glyph_id('\0', 1)
+            procedural_glyph_id('\u{20000}', 0, 0),
+            procedural_glyph_id('\0', 1, 0)
         );
-        assert!(make_glyph_raster('◈', 2)
+        assert!(make_glyph_raster('◈', 2, glyph_rotation_bucket(0.0))
             .data
             .iter()
             .any(|&alpha| alpha > 0));
+        assert_ne!(
+            make_glyph_raster('◢', 1, glyph_rotation_bucket(0.0)).data,
+            make_glyph_raster('◢', 1, glyph_rotation_bucket(std::f32::consts::FRAC_PI_2)).data
+        );
     }
 
     #[test]
@@ -3133,13 +3145,13 @@ mod tests {
         ] {
             let heading = visual_heading(vx, vy, left);
             assert_eq!(head_glyph(heading, left, '❯'), expected);
-            assert!(make_glyph_raster(expected, 1)
+            assert!(make_glyph_raster(expected, 1, glyph_rotation_bucket(0.0))
                 .data
                 .iter()
                 .any(|&alpha| alpha > 0));
         }
         let steep = visual_heading(1., -100., false);
-        assert!((steep.1 / steep.0 + 1.).abs() < 1e-5);
+        assert!(steep.1 < -0.999);
         assert_eq!(head_glyph(steep, false, '❯'), '◥');
         assert_eq!(head_glyph(visual_heading(0., 0., false), false, '❯'), '❯');
     }

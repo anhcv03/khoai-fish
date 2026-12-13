@@ -1,7 +1,10 @@
 use super::*;
 use crate::core::{
     config::{AllowedAppClass, WindowMode},
-    sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset},
+    sprite::{
+        glyph_rotation_angle, glyph_rotation_bucket, mirrored_glyph, upright_glyph_angle,
+        visual_facing_left, visual_heading, wave_anchor_offset,
+    },
     types::{Fish, Species},
     usage,
     world::ScreenWindow,
@@ -422,6 +425,44 @@ struct GlyphMask {
     coverage: Vec<u8>,
 }
 
+fn rotate_glyph_mask(source: &GlyphMask, angle: f32) -> GlyphMask {
+    let (sin, cos) = angle.sin_cos();
+    let width =
+        (source.width as f32 * cos.abs() + source.height as f32 * sin.abs()).ceil() as i32 + 2;
+    let height =
+        (source.width as f32 * sin.abs() + source.height as f32 * cos.abs()).ceil() as i32 + 2;
+    let mut coverage = vec![0_u8; (width * height) as usize];
+    for y in 0..height {
+        for x in 0..width {
+            let dx = x as f32 + 0.5 - width as f32 * 0.5;
+            let dy = y as f32 + 0.5 - height as f32 * 0.5;
+            let sx = dx * cos + dy * sin + source.width as f32 * 0.5 - 0.5;
+            let sy = -dx * sin + dy * cos + source.height as f32 * 0.5 - 0.5;
+            let ix = sx.floor() as i32;
+            let iy = sy.floor() as i32;
+            let fx = sx - ix as f32;
+            let fy = sy - iy as f32;
+            let mut value = 0.0;
+            for (ox, wx) in [(0, 1.0 - fx), (1, fx)] {
+                for (oy, wy) in [(0, 1.0 - fy), (1, fy)] {
+                    let px = ix + ox;
+                    let py = iy + oy;
+                    if px >= 0 && py >= 0 && px < source.width && py < source.height {
+                        value +=
+                            source.coverage[(py * source.width + px) as usize] as f32 * wx * wy;
+                    }
+                }
+            }
+            coverage[(y * width + x) as usize] = value.round() as u8;
+        }
+    }
+    GlyphMask {
+        width,
+        height,
+        coverage,
+    }
+}
+
 impl Dib {
     fn new(width: i32, height: i32) -> Result<Self> {
         if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 64_000_000 {
@@ -489,7 +530,7 @@ pub struct WindowsOverlay {
     frame: Dib,
     mask: Dib,
     fonts: HashMap<i32, HGDIOBJ>,
-    glyphs: HashMap<(char, i32), Arc<GlyphMask>>,
+    glyphs: HashMap<(char, i32, u8), Arc<GlyphMask>>,
     started: Instant,
     mouse_down: bool,
     paused: bool,
@@ -756,14 +797,20 @@ impl WindowsOverlay {
         x: f32,
         y: f32,
         height: i32,
+        rotation: u8,
         color: [u8; 4],
         clip: &[Rect],
     ) -> Result<()> {
-        let key = (glyph, height);
+        let key = (glyph, height, rotation);
         let raster = if let Some(raster) = self.glyphs.get(&key) {
             raster.clone()
         } else {
-            let raster = Arc::new(self.rasterize_glyph(glyph, height)?);
+            let base = self.rasterize_glyph(glyph, height)?;
+            let raster = Arc::new(if rotation == glyph_rotation_bucket(0.0) {
+                base
+            } else {
+                rotate_glyph_mask(&base, glyph_rotation_angle(rotation))
+            });
             self.glyphs.insert(key, raster.clone());
             raster
         };
@@ -789,7 +836,9 @@ impl WindowsOverlay {
         if clip.is_empty() || fish.dormant {
             return Ok(());
         }
-        let heading = visual_heading(fish.vx, fish.vy, fish.facing_left);
+        let facing_left = visual_facing_left(fish.vx, fish.facing_left);
+        let heading = visual_heading(fish.vx, fish.vy, facing_left);
+        let rotation = glyph_rotation_bucket(upright_glyph_angle(heading, facing_left));
         let size = (19.0 * species.visual_scale).round() as i32;
         let advance = size as f32 * 0.69;
         let sprite = if fish.flare_timer > 0.0 {
@@ -813,11 +862,7 @@ impl WindowsOverlay {
                     continue;
                 }
                 let head = head_index == Some(index);
-                let glyph = if head {
-                    head_glyph(heading, fish.facing_left, glyph)
-                } else {
-                    mirrored_glyph(glyph, fish.facing_left)
-                };
+                let glyph = mirrored_glyph(glyph, facing_left);
                 let (mut dx, mut dy) = wave_anchor_offset(
                     index,
                     chars.len(),
@@ -839,6 +884,7 @@ impl WindowsOverlay {
                     fish.screen_x + dx,
                     fish.screen_y + dy,
                     size,
+                    rotation,
                     color,
                     clip,
                 )?;

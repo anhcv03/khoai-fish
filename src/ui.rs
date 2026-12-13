@@ -2,7 +2,9 @@ use eframe::egui;
 use khoai_fish::core::{
     config::{self, AllowedAppClass, AppConfig, ConfigNotice, WindowMode},
     daemon, physics,
-    sprite::{head_glyph, mirrored_glyph, visual_heading, wave_anchor_offset},
+    sprite::{
+        mirrored_glyph, upright_glyph_angle, visual_facing_left, visual_heading, wave_anchor_offset,
+    },
     types::{BehaviorArchetype, Fish, FishState, Food, HabitatGoal, Rect, Species, WindowPool},
     updater::{self, UpdateOutcome, UpdateStage},
 };
@@ -415,8 +417,9 @@ fn paint_preview_fish(
     runtime: &Species,
     zoom: f32,
 ) {
-    let facing_left = pose.facing_left;
+    let facing_left = visual_facing_left(pose.vx, pose.facing_left);
     let heading = visual_heading(pose.vx, pose.vy, facing_left);
+    let angle = upright_glyph_angle(heading, facing_left);
     let advance = 9.0 * species.scale * zoom;
     let font = egui::FontId::proportional(15.0 * species.scale * zoom);
     let rows = std::iter::once((0_i8, runtime.sprite.as_str(), runtime.roles.as_str())).chain(
@@ -442,11 +445,7 @@ fn paint_preview_fish(
                 continue;
             }
             let head = head_index == Some(index);
-            let displayed = if head {
-                head_glyph(heading, facing_left, glyph)
-            } else {
-                mirrored_glyph(glyph, facing_left)
-            };
+            let displayed = mirrored_glyph(glyph, facing_left);
             let (mut dx, mut dy) = wave_anchor_offset(
                 index,
                 len,
@@ -465,12 +464,13 @@ fn paint_preview_fish(
                 b'E' => species.head_color,
                 _ => species.body_color,
             };
-            painter.text(
-                egui::pos2(origin.x + pose.x + dx, origin.y + pose.y + dy),
-                egui::Align2::CENTER_CENTER,
-                displayed,
-                font.clone(),
-                egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]),
+            let color = egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+            let center = egui::pos2(origin.x + pose.x + dx, origin.y + pose.y + dy);
+            let galley = painter.layout_no_wrap(displayed.to_string(), font.clone(), color);
+            let top_left = center - galley.size() * 0.5;
+            painter.add(
+                egui::epaint::TextShape::new(top_left, galley, color)
+                    .with_angle_and_anchor(angle, egui::Align2::CENTER_CENTER),
             );
         }
     }
