@@ -23,17 +23,20 @@
 
 </div>
 
+![Fish swimming across a transparent desktop aquarium above the taskbar](assets/picture/desktop.png)
+
 > **Platform status:** The aquarium daemon supports Linux X11 and Windows. The `--update` CLI option is not implemented; reinstall the latest release file to update. The UI's update button opens the release page.
 
 ## Features
 
 | Area | What it does |
 | --- | --- |
-| Desktop aquarium | Animates fish on exposed wallpaper and in supported folder windows without intercepting mouse input. |
-| Folder ecosystem | Tracks files and folders through depth four; fish dive, ascend, sleep in closed containers, and react to file opens. |
+| Desktop aquarium | Uses a full-monitor transparent overlay that reaches the top screen edge; the visible swim area stays above the bottom taskbar or dock. |
+| Feeding | Click to release radial food bursts; fish detect nearby pellets and pursue them with accelerating, curved motion. |
+| Folder and app migration | Fish move among the Desktop, folders, and allowed app windows using a normalized posterior model and species active hours. |
 | Species | Ships 12 species with five archetypes, local-hour schedules, Unicode sprites, directional heads, and per-part RGBA colors. |
 | Configuration | Shares one JSON file between the GUI and daemon modes of `khoai-fish`. Both platforms hot-reload saved changes. |
-| Configuration app | Provides a live preview, window-class modes, priority folders, effects, autostart, and instant English/Vietnamese switching. |
+| Configuration app | Provides a live ASCII preview, species controls, active hours, persistence actions, and instant English/Vietnamese switching. |
 
 Defaults: 75 fish at 30 FPS. Supported ranges: 1–1,000 fish and 1–120 FPS.
 
@@ -74,16 +77,18 @@ Windows daemon mode creates a topmost transparent overlay across the virtual scr
 
 ### Visual configuration
 
-The single `khoai-fish` executable opens the GUI by default and runs the aquarium only with `--daemon`. Daemon mode does not initialize the GUI.
+The single `khoai-fish` executable opens the bilingual `EN` / `VI` settings UI by default and runs the aquarium with `--daemon`. The preview updates as you edit species.
+
+![Bilingual khoai-fish settings window with live ASCII preview and species controls](assets/picture/app.png)
 
 | Tab | Controls |
 | --- | --- |
-| Aquarium & Species | Swimming preview; name, count, size, speed, archetype, active hours, head/body/tail glyphs, and RGBA colors. |
+| Aquarium & Species | Live ASCII preview; name, count, size, speed, archetype, global `food_smell_radius` and per-species override, active hours, head/body/tail glyphs, and RGBA colors. |
 | Apps & Folders | Visible application windows with process and title labels, custom window classes, `FullWindow` or `TitlebarOnly` mode, priority folders, and recent-visit weighting. |
 | Effects | FPS, idle delay, feeding, bubbles, resize ejection, cursor radius, and dive probability. |
 | System & Update | Desktop path, session autostart, live Running/Paused/Stopped status, Save Config, Pause/Resume, Start/Stop Aquarium, and a link to the latest release. |
 
-**VI / EN** switches the app language immediately. **Save Config** atomically writes JSON and hot-reloads the daemon without clearing fish state. **Pause/Resume** hides and freezes the aquarium or resumes it through the persisted `paused` setting. **Stop/Start Aquarium** saves configuration, then stops the daemon while preserving state or starts it again. **Save & Apply (Reset)** opens a bilingual confirmation dialog; confirming clears the persisted fish state and spawns a fresh population, while canceling leaves both files unchanged. Direct JSON edits hot-reload on both platforms through `notify`; species changes rebuild the population, while other settings apply without moving fish. Changing the Desktop path requires restarting the daemon. The UI always saves to the default location, even when the daemon uses a custom `--config` path.
+**EN / VI** switches languages immediately. **Save Config** writes JSON and hot-reloads the daemon while preserving fish state; **Pause/Resume** persists the paused setting; **Stop/Start Aquarium** preserves state across daemon restarts. **Save & Apply (Reset)** asks for confirmation before clearing saved fish state and spawning a new population. Direct JSON edits also hot-reload. Changing the Desktop path requires restarting the daemon. The UI saves to the default config path even if the daemon uses `--config`.
 
 ### Direct JSON editing
 
@@ -94,13 +99,13 @@ The file is created with 12 default species and settings on first launch:
 | Linux | `~/.config/khoai-fish/config.json` |
 | Windows | `%APPDATA%\khoai-fish\config.json` |
 
-Edit and save this file directly to hot-reload a running aquarium. A corrupt or incompatible file is backed up before defaults are loaded. Top-level fields include `config_version`, `language` (`vi` or `en`), `fps`, `idle_sleep_secs`, `paused` (default `false`), `enable_feeding`, `enable_bubbles`, `enable_resize_ejection`, `species`, `allowed_app_classes`, `priority_folders`, `prioritize_frequent_targets` (default `true`), `priority_keywords`, `ignored_keywords`, `autostart`, `desktop_path`, `cursor_flee_radius`, and `base_dive_probability`.
+Edit and save this file directly to hot-reload a running aquarium. A corrupt or incompatible file is backed up before defaults are loaded. Top-level fields include `config_version`, `language` (`vi` or `en`), `fps`, `idle_sleep_secs`, `paused` (default `false`), `enable_feeding`, `enable_bubbles`, `enable_resize_ejection`, `species`, `allowed_app_classes`, `priority_folders`, `prioritize_frequent_targets` (default `true`), `autostart`, `desktop_path`, `cursor_flee_radius`, `food_smell_radius` (default `260.0` screen pixels), and `base_dive_probability`. Legacy `priority_keywords` and `ignored_keywords` remain readable but do not affect migration weights.
 
 `config_version` is currently `1`. Older files are migrated with missing fields filled from defaults; existing species, colors, glyphs, app classes, and priority folders are retained. If a file cannot be parsed or migrated, the app copies it to `config.json.bak` (or a numbered backup if one already exists), writes a default config, and shows a bilingual notice in the GUI.
 
-Each species sets `name`, `count`, `archetype`, `scale`, `speed`, an `active_hours` pair, head/body/tail glyph strings, and RGBA head/body/tail/accent colors. Hours use local time: start inclusive, end exclusive, equal hours active all day, and overnight ranges supported. Scale is 0.5–2.0; speed is multiplied by 25 for screen pixels per second. The combined sprite is limited to 12 characters. Optional `extra_rows` and `flare_sprite` preserve legacy sprite detail. At least one species must use an archetype other than `PatrolPredator`. `allowed_app_classes` selects `FullWindow` or `TitlebarOnly` by class; `priority_folders` adds destinations beside detected bookmarks and starred folders.
+Each species sets `name`, `count`, `archetype`, `scale`, `speed`, `active_hours`, head/body/tail glyphs and RGBA colors, and an optional `food_smell_radius` override. Active hours use local time: start inclusive, end exclusive, equal hours active all day, and overnight ranges supported. Scale is 0.5–2.0; speed is multiplied by 25 for screen pixels per second. The combined sprite is limited to 12 characters. Optional `extra_rows` and `flare_sprite` preserve legacy sprite detail. At least one species must use an archetype other than `PatrolPredator`. `allowed_app_classes` selects `FullWindow` or `TitlebarOnly` by class; `priority_folders` adds destinations beside detected bookmarks and starred folders.
 
-Focused app windows and opened or modified folders update `last_visited_unix_secs` in `state.json`. Folder symlinks and directory shortcuts share a canonical folder identity with file-manager windows when their path can be resolved from the window title. The most recently visited target has weight 1.0; untouched targets have weight 0.1. Weight decays as `0.1 + 0.9 / (1 + elapsed_seconds / 1800)`. The map keeps the 64 most recent targets. Disabling `prioritize_frequent_targets` uses uniform weights. Legacy usage scores and keyword fields remain readable for older state and configuration files but do not affect migration weights.
+Focused app windows and opened or modified folders update recency information in `state.json`. Folder symlinks and directory shortcuts share a canonical identity with file-manager windows when the path can be resolved. Migration ranks recent visits and accounts for proximity and container capacity. `prioritize_frequent_targets` controls visit-based weighting.
 
 ### Behavior archetypes
 
@@ -178,35 +183,38 @@ cargo test platform::linux::tests -- --ignored --test-threads=1
 | `src/ui.rs` | `eframe`/`egui` GUI with `rfd` folder selection. |
 | `src/main.rs` | GUI/daemon dispatch, platform event loops, file watching, config reload, simulation steps, and state saves. |
 
-Linux uses one 32-bit ARGB override-redirect window. XRender confirms alpha support and batches cached glyph masks by color. Each frame clears and copies only dirty sprite rectangles. Per-character geometric clip regions use a dedicated drawing GC; another GC clears and copies with `GXcopy` and all planes enabled. A final zero-alpha pass clears pixels outside exposed aquarium regions. The input shape is always empty; ARGB windows never use a bounding shape. Servers without an ARGB visual use a one-bit XShape fallback.
+The overlay spans the full monitor or virtual screen, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim bounds use the window manager's work area and dock or panel geometry to keep fish above the bottom edge. Windows uses a topmost transparent overlay across the virtual screen, Per-Monitor DPI awareness, and transparent hit testing. Visible fish are clipped around covered desktop regions on both platforms.
+
+Linux XRender caches glyph masks and repaints dirty sprite rectangles. Servers without an ARGB visual use a one-bit XShape fallback.
 
 The tracker samples EWMH stacking and geometry, including frame extents, and resolves listed clients through their parent chain even if the frame has its own `WM_CLASS`. Root-tree children supply stacking when EWMH lists are empty and add unlisted panels or popups. Client and frame coordinates are translated to the root. Hidden, minimized, and other-workspace windows are excluded; an unset window type counts as `NORMAL`. Occlusion clips partially covered glyphs and food.
 
 Folder pools use normal windows from Thunar, Nautilus (`org.gnome.Nautilus` included), Dolphin, Nemo, PCManFM, or Caja; class matching is case-insensitive. Eligible titles resolve to unambiguous directories under the configured Desktop; an ambiguous basename is ignored, while a `Desktop` title resolves to the root. Other applications occlude the Desktop unless explicitly allowed by class. Folder panes start 36 pixels below the client top edge, a fixed estimate rather than widget-level inspection. The overlay stays above clients but is transparent over occluding regions and uses the X11 root rectangle as its screen boundary.
 
-### Folder ecosystem and state
+### Folder and app migration
+
+![Fish entering and emerging from desktop folders and app windows](assets/picture/folder.png)
 
 - The Desktop is depth zero. Files and directories are tracked through depth four below it and inside visible Home entries. Symlink directories are not traversed. Inventory is capped at 10,000 nodes; changes are coalesced for one second.
 - Top-level portals use `metadata::desktop-icon-position`, `metadata::nautilus-icon-position`, or `metadata::nemo-icon-position` if GIO provides coordinates. A background thread batches `gio info -a "metadata::*"` every two seconds. Otherwise portals use an 84-by-84 hitbox and a grid at `(48, 48 + index * 100)`. Open panes use a separate synthetic grid that tracks pane bounds and child lists.
-- Fish choose among staying, diving, and ascending every 300 seconds, with staggered first decisions. Entering active hours gives folder residents a 90% chance to emerge onto the Desktop over the next two seconds; remaining residents receive periodic emergence checks. Active Desktop fish choose to remain there 90% of the time at each habitat decision. Outside active hours, Desktop fish favor shelter. Crowded Home folders favor children. A 15-second off-screen script uses the same choices.
-- A fish seeking a child steers toward a visible portal. Contact retries use `base_dive_probability * 0.5^depth` per second, doubled outside active hours and capped at one. Open folders have top and left exit portals to their immediate parent. Transitions have a two-second cooldown.
+- Migration samples a normalized posterior `P(H_k | E)` over free Desktop (`H_0`), folders, and allowed open app containers (`H_1..H_N`). Evidence combines visit recency rank, visit score, proximity, and capacity; full containers receive zero weight. During a species' `active_hours`, the Desktop receives about 90% of the habitat probability when other destinations are available; outside those hours it receives about 10%. Local sub-folder exploration has its own posterior.
+- During the first 60 seconds after startup, fish reassess habitat on a 12-second cadence. Steady reassessment runs every five minutes, and active-hour boundaries trigger another decision. Decisions are staggered to avoid moving every fish at once.
+- A fish seeking a child steers toward a visible portal. Contact retries use `base_dive_probability * max(0.85^depth, 0.45)` per second, doubled outside active hours and capped at one. Open folders have top and left exit portals to their immediate parent. Transitions have a two-second cooldown.
 - Fish in closed files or folders become dormant. Opening a folder wakes residents inside its pane; closing or minimizing makes them dormant unless another visible window shows the same folder. Closed-folder residents ascend one level at a time and reappear at a parent portal.
 - A file-open notification evacuates residents of that file exactly one level with a burst velocity. Focusing a window or the Desktop does not evacuate folder or application residents. If the parent is closed, residents stay dormant. Fish never modify the files they inhabit.
 - Overlapping open tanks transfer fish to the closest containing window center. Dragging moves residents, and ownership persists when tanks split. Flocking and food seeking span connected window chains; the Desktop does not connect otherwise separate windows.
-- Population IDs, container membership, and positions are saved at `~/.local/state/khoai-fish/state.json` on Linux. Positions are not written each frame. The daemon saves changed membership during a session and flushes positions on graceful shutdown. Saved positions are restored when they still fit the current desktop or window bounds.
+- Population IDs, container membership, positions, and visit history are saved automatically to `~/.local/state/khoai-fish/state.json` on Linux or `%LOCALAPPDATA%\khoai-fish\state.json` on Windows. Positions are not written each frame. Changed state is saved during a session and flushed on graceful shutdown; Windows also captures state when the session ends or the overlay closes. Saved positions are restored when they still fit current bounds.
 
 `notify` watches directories through depth three and detects children through depth four; registrations follow new and renamed directories. A separate nonblocking inotify subscription detects `IN_OPEN` because `notify` 6 does not subscribe to it. Indexers and other processes can trigger evacuation; the event does not prove a human opened the file.
 
-### Feeding and interaction
+### Feeding and foraging
+
+![Click-to-feed radial pellet burst with fish foraging on the desktop](assets/picture/feet.png)
 
 Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Rapid pointer movement can shift a food drop by one frame because clicks use the latest pointer sample.
 
-Fish avoid the cursor, flock, chase food, and bounce at boundaries. Pellets burst in random directions and speeds, slow to a stop, remain in the clicked Desktop or folder pool, and move with its window. They disappear when eaten, when their window closes, or after 120 seconds. Fish ignore unreachable food and spread toward less crowded pellets. The food limit is 100 pellets; new food evicts the oldest first.
+Pellets burst radially in 2D with random speed, slow to a stop, and stay in the clicked Desktop or folder pool. Fish detect reachable pellets within `food_smell_radius` (or their species override), accelerate into a sprint, and turn at a limited rate for curved pursuit. They also avoid the cursor, flock, and bounce at boundaries. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
 
-### Resource targets and tests
+### Tests
 
-The release profile uses size-oriented optimization, LTO, one codegen unit, and stripping. Dormant fish skip movement and drawing; the loop sleeps between updates. Less than 20 MB process RAM and 1.5% CPU are **targets**, not guarantees. X server resources, compositor cost, desktop size, folder count, and hardware affect results.
-
-A historical eight-second Linux X11 smoke run with 75 fish and an empty test Desktop ended cleanly on `SIGTERM`: 3,032 KB peak process RSS and 0.03 seconds total CPU time, about 0.4% of one core. It predates the ARGB renderer change and excludes X server and compositor usage. Measure the current release build for representative figures.
-
-Regular tests cover depth decay, overnight schedules, persistent IDs, containment, overlapping-window ownership, feeding, evacuation, portal entry rolls, folder wake/sleep cycles, bounded scanning, rename watcher refresh, and Linux `IN_OPEN` delivery. Live appearance and pixel-clearing tests require X11.
+`cargo test` covers schedules, migration posteriors, persistence, feeding, folder transitions, and platform behavior. Live appearance and pixel-clearing checks require a composited X11 session.
