@@ -2,23 +2,48 @@ name: Release Installers
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+    paths:
+      - 'Cargo.toml'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.ver.outputs.should_release }}
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read Cargo.toml version and check existing tags
+        id: ver
+        run: |
+          VERSION=$(grep -m1 '^version\s*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag ${TAG} already exists. Skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version ${TAG} detected. Proceeding to build and release."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-linux:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check version
-        shell: bash
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          test "$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')" = "$version"
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -32,7 +57,7 @@ jobs:
         run: |
           cargo install cargo-deb --locked
           mkdir -p dist
-          version="${GITHUB_REF_NAME#v}"
+          version="${{ needs.check-version.outputs.version }}"
           cargo deb --no-build --output "dist/khoai-fish_${version}_amd64.deb"
           dpkg-deb --contents "dist/khoai-fish_${version}_amd64.deb"
       - uses: actions/upload-artifact@v4
@@ -42,16 +67,12 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check version
-        shell: pwsh
-        run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
-          $manifest = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
-          if ($manifest -ne $version) { throw "Tag and Cargo version differ" }
       - name: Test and build
         run: |
           cargo test --locked
@@ -62,7 +83,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $version = "${{ needs.check-version.outputs.version }}"
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           & $iscc "/DMyAppVersion=$version" packaging\windows\khoai-fish.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
@@ -74,7 +95,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build-linux, build-windows]
+    needs: [check-version, build-linux, build-windows]
+    if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -84,6 +106,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.check-version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
