@@ -1,0 +1,31 @@
+@startuml
+title Food Drop and Inertial Foraging
+start
+:Observe left click without grabbing input;
+:Resolve focused Desktop or folder pool and exposed background;
+if (Eligible and feeding enabled?) then (yes)
+  if (Click within 350 ms of prior food click?) then (yes)
+    :Increase burst streak up to five;
+  else (no)
+    :Start one-pellet burst;
+  endif
+  :Emit radial pellets owned by clicked pool;
+  :Evict oldest pellets above 100 active;
+else (no)
+  :Reset feeding streak;
+  stop
+endif
+repeat
+  :Damp pellet velocity and keep pellet inside its pool;
+  :Find food reachable through connected window chain;
+  if (Within configured or species scent radius and intercept valid?) then (yes)
+    :Use curved scent heading and bounded inertial steering;
+    :Sprint toward food while respecting cursor avoidance;
+    if (Fish reaches pellet?) then (yes)
+      :Remove eaten pellet;
+    endif
+  endif
+  :Remove pellets after 120 seconds or pool closure;
+repeat while (Food remains and simulation continues?) is (yes)
+stop
+@enduml

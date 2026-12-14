@@ -1,0 +1,142 @@
+@startuml
+title Khoai Fish - Rust Module and Struct Architecture
+skinparam packageStyle rectangle
+package "CLI and UI" {
+  class "main::run_daemon" as Runner <<function>>
+  class "FishUi" as FishUi <<eframe::App>> {
+    config: AppConfig
+    sandbox: AquariumSandbox
+    save_config()
+    toggle_pause()
+    apply_confirmed()
+  }
+  class "AquariumSandbox" as Sandbox
+  class "I18n" as I18n
+}
+package "Core domain" {
+  class "World" as World {
+    fish: Vec<Fish>
+    food: Vec<Food>
+    pools: Vec<WindowPool>
+    sync_pools()
+    sync_visibility()
+    handle_click()
+    step()
+    save_state()
+  }
+  class "MigrationModel" as MigrationModel {
+    evidence()
+    select_habitat()
+    select_local_folder()
+  }
+  class "PopulationState" as PopulationState
+  class "FishResidence" as FishResidence
+  class "Fish" as Fish {
+    state: FishState
+    habitat_goal: HabitatGoal
+    current_container: PathBuf
+    owner_window_id: u64
+    dormant: bool
+  }
+  class "Species" as Species {
+    behavior: BehaviorArchetype
+    food_smell_radius: Option<f32>
+    active_start_hour: u32
+    active_end_hour: u32
+  }
+  class "Food" as Food
+  class "Bubble" as Bubble
+  class "WindowPool" as WindowPool
+  class "ScreenWindow" as ScreenWindow
+  class "Portal" as Portal
+  class "Rect" as Rect
+  enum FishState
+  enum HabitatGoal
+  enum BehaviorArchetype
+}
+package "Rules and persistence" {
+  class "AppConfig" as AppConfig {
+    language: String
+    species: Vec<SpeciesConfig>
+    migrate()
+    validate()
+    runtime()
+  }
+  class "SpeciesConfig" as SpeciesConfig
+  class "UsageScores" as UsageScores
+  class "PosteriorEvidence" as PosteriorEvidence
+  class "BehaviorProfile" as BehaviorProfile
+  class "CircadianRules" as Circadian <<module>>
+  class "Physics" as Physics <<module>>
+  class "SpriteGeometry" as Sprite <<module>>
+  class "DaemonControl" as Daemon <<module>>
+  class "Updater" as Updater <<module>>
+}
+package "Platform contracts" {
+  interface "OverlayRenderer" as OverlayRenderer {
+    bounds()
+    input()
+    render()
+  }
+  interface "WindowTracker" as WindowTracker {
+    windows()
+  }
+  interface "FileWatcher" as FileWatcher {
+    events()
+  }
+  class "Input" as Input
+  enum FileEvent
+}
+package "Linux X11" {
+  class "LinuxOverlay" as LinuxOverlay
+  class "DesktopWatcher" as DesktopWatcher
+  class "IconPoller" as IconPoller
+  class "PreferredPoller" as PreferredPoller
+}
+package "Windows Win32" {
+  class "WindowsOverlay" as WindowsOverlay
+  class "WindowsWatcher" as WindowsWatcher
+  class "DesktopIcons" as DesktopIcons
+}
+World "1" o-- "*" Fish
+World "1" o-- "*" Food
+World "1" o-- "*" Bubble
+World "1" o-- "*" WindowPool
+World "1" o-- "*" Portal
+World --> MigrationModel
+World --> PopulationState
+PopulationState "1" o-- "*" FishResidence
+Fish --> Species
+Fish --> FishState
+Fish --> HabitatGoal
+Species --> BehaviorArchetype
+WindowPool --> Rect
+ScreenWindow --> Rect
+AppConfig "1" o-- "*" SpeciesConfig
+AppConfig --> Species : runtime conversion
+MigrationModel --> PosteriorEvidence
+MigrationModel --> UsageScores
+World ..> Circadian
+World ..> Physics
+LinuxOverlay ..|> OverlayRenderer
+LinuxOverlay ..|> WindowTracker
+DesktopWatcher ..|> FileWatcher
+WindowsOverlay ..|> OverlayRenderer
+WindowsOverlay ..|> WindowTracker
+WindowsWatcher ..|> FileWatcher
+LinuxOverlay ..> ScreenWindow
+WindowsOverlay ..> ScreenWindow
+LinuxOverlay ..> Sprite
+WindowsOverlay ..> Sprite
+Runner --> World
+Runner --> OverlayRenderer
+Runner --> WindowTracker
+Runner --> FileWatcher
+Runner --> AppConfig
+Runner --> Daemon
+FishUi --> AppConfig
+FishUi --> Sandbox
+FishUi --> I18n
+FishUi --> Daemon
+FishUi --> Updater
+@enduml

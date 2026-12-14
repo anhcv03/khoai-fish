@@ -162,7 +162,11 @@ cargo test
 cargo build --release
 ```
 
-The outputs are `target/release/khoai-fish` and `target/release/khoai-fish-ui`. Run `cargo deb` to create the Debian package. Regular unit tests do not open an overlay. Build the Windows binaries natively with the MSVC Rust toolchain and Visual Studio C++ Build Tools:
+The outputs are `target/release/khoai-fish` and `target/release/khoai-fish-ui`. Run `cargo deb` to create the Debian package. Regular unit tests do not open an overlay.
+
+Release `.deb` files are built on Ubuntu 22.04 with a glibc 2.35 symbol ceiling and smoke-tested on Debian 12. This covers Ubuntu 22.04 and newer and Debian 12 and newer at the glibc level; other shared-library dependencies must also be available. Debian 11 has glibc 2.31 and needs an older build baseline.
+
+Build the Windows binaries natively with the MSVC Rust toolchain and Visual Studio C++ Build Tools:
 
 ```powershell
 cargo test

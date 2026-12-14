@@ -40,7 +40,8 @@ jobs:
   build-linux:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+    # Build against glibc 2.35 so the .deb does not inherit ubuntu-latest's newer ABI.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -52,6 +53,18 @@ jobs:
         run: |
           cargo test --locked
           cargo build --release --locked
+      - name: Verify glibc baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          for binary in target/release/khoai-fish target/release/khoai-fish-ui; do
+            required="$(readelf --version-info "$binary" | sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -n 1)"
+            if [[ -z "$required" ]] || dpkg --compare-versions "$required" gt 2.35; then
+              echo "Unexpected glibc requirement in $binary: ${required:-none}" >&2
+              exit 1
+            fi
+            echo "$binary requires at most GLIBC_$required"
+          done
       - name: Package Debian installer
         shell: bash
         run: |
@@ -60,6 +73,15 @@ jobs:
           version="${{ needs.check-version.outputs.version }}"
           cargo deb --no-build --output "dist/khoai-fish_${version}_amd64.deb"
           dpkg-deb --contents "dist/khoai-fish_${version}_amd64.deb"
+      - name: Smoke-test Debian 12 installation
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD/dist:/packages:ro" debian:12-slim bash -euc '
+            apt-get update
+            apt-get install -y /packages/khoai-fish_*_amd64.deb
+            khoai-fish --help
+            khoai-fish-ui --help
+          '
       - uses: actions/upload-artifact@v4
         with:
           name: linux-installer
