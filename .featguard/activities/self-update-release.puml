@@ -1,14 +1,16 @@
 @startuml
 title Build, Publish, and Install Release
 start
-:Read Cargo.toml version;
+:Read Cargo.toml version on main change or manual dispatch;
 if (v-prefixed tag already exists?) then (yes)
   :Skip release publication;
   stop
 endif
 fork
-  :Test and build locked Linux binaries;
+  :Test and build locked Linux binaries on Ubuntu 22.04;
+  :Reject binaries requiring GLIBC newer than 2.35;
   :Package versioned amd64 Debian installer;
+  :Install package and run both --help commands on Debian 12;
 fork again
   :Test and build locked Windows binaries;
   :Package Inno Setup installer;

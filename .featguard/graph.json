@@ -144,7 +144,8 @@
       "invariants": [
         "Cargo.toml declares both khoai-fish and khoai-fish-ui binaries and keeps Linux X11 and Windows dependencies target-gated.",
         "The default runtime is 75 fish at 30 FPS; supported configuration ranges are 1 to 1,000 fish and 1 to 120 FPS.",
-        "No fixed resident-memory target is specified in the repository; resource claims must use implemented bounds and measured data rather than an invented RSS budget."
+        "No fixed resident-memory target is specified in the repository; resource claims must use implemented bounds and measured data rather than an invented RSS budget.",
+        "Release documentation states that Linux installers are built on Ubuntu 22.04, checked against a GLIBC_2.35 symbol ceiling, and smoke-tested on Debian 12; Debian 11 is outside that baseline."
       ]
     },
     "release-packaging": {
@@ -170,7 +171,9 @@
         "A release is created only when Cargo.toml version lacks an existing v-prefixed tag; both platform builds must succeed before publication.",
         "The Debian package contains both binaries plus the desktop entry and icon; the Windows installer contains both executables and icon.",
         "Release assets retain the names khoai-fish_\u003cversion\u003e_amd64.deb and khoai-fish-setup.exe because the updater selects those names.",
-        "The Windows installer is per-user with lowest privileges, closes applications before replacement, and launches daemon and UI after install."
+        "The Windows installer is per-user with lowest privileges, closes applications before replacement, and launches daemon and UI after install.",
+        "Linux CI and release builds run on ubuntu-22.04; both release binaries must require no GLIBC symbol newer than 2.35.",
+        "The packaged Debian installer must install on Debian 12 and both installed binaries must answer --help before publication."
       ]
     },
     "runtime-orchestration": {
