@@ -1,0 +1,20 @@
+@startuml
+title Restore and Save Fish Residence
+start
+:Find platform-specific state.json path;
+if (Saved state exists?) then (yes)
+  :Read fish IDs, species IDs, containers, positions, and visit history;
+  :Restore only positions fitting current pool bounds;
+  :Keep residents of closed containers dormant;
+else (no)
+  :Spawn configured population;
+endif
+repeat
+  :Advance world and mark state changed on meaningful transitions;
+  if (Save interval reached and state changed?) then (yes)
+    :Atomically write state bytes;
+  endif
+repeat while (Daemon running?) is (yes)
+:Flush state on graceful shutdown or Windows session end;
+stop
+@enduml

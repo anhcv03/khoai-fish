@@ -1,0 +1,44 @@
+@startuml
+title Khoai Fish - System Use Cases
+left to right direction
+actor "Desktop user" as User
+actor "File manager and OS" as OS
+actor "GitHub Releases" as Releases
+actor "Release maintainer" as Maintainer
+rectangle "Khoai Fish" {
+  usecase "Run desktop aquarium" as Run
+  usecase "Render transparent fish overlay" as Render
+  usecase "Track windows and occlusion" as Track
+  usecase "Feed fish on exposed background" as Feed
+  usecase "Move fish through folders and apps" as Migrate
+  usecase "Respond to file opens and folder changes" as Files
+  usecase "Configure species and active hours" as Species
+  usecase "Configure apps, folders, and effects" as Settings
+  usecase "Preview aquarium in settings" as Preview
+  usecase "Save, pause, start, or reset aquarium" as Control
+  usecase "Restore and save fish residence" as State
+  usecase "Check for and install update" as Update
+  usecase "Build and publish installers" as Publish
+}
+User --> Run
+User --> Feed
+User --> Species
+User --> Settings
+User --> Preview
+User --> Control
+User --> Update
+OS --> Track
+OS --> Files
+Releases --> Update
+Maintainer --> Publish
+Run ..> Render : <<include>>
+Run ..> Track : <<include>>
+Run ..> Migrate : <<include>>
+Run ..> State : <<include>>
+Feed ..> Run : <<extend>>
+Files ..> Migrate : <<include>>
+Species ..> Settings : <<extend>>
+Settings ..> Control : save
+Update ..> Control : restart
+Publish ..> Update : release assets
+@enduml

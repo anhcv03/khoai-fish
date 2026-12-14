@@ -1,0 +1,27 @@
+@startuml
+title Configure Bilingual Settings UI
+start
+:Load or create default shared JSON config;
+:Show migration or backup notice if present;
+:Render live species preview and settings tabs;
+if (User switches EN or VI?) then (yes)
+  :Change all visible labels immediately;
+  :Keep selected language in editable config;
+endif
+:Edit species, active hours, app pools, folders, effects, or autostart;
+if (Save Config?) then (yes)
+  :Validate config and write atomically;
+  :Daemon hot-reloads settings from file watcher;
+endif
+if (Pause or Resume?) then (yes)
+  :Persist paused flag atomically;
+endif
+if (Save and Apply Reset?) then (yes)
+  :Ask for explicit reset confirmation;
+  if (Confirmed?) then (yes)
+    :Save config, clear saved fish state, and restart population;
+    :Synchronize platform autostart;
+  endif
+endif
+stop
+@enduml

@@ -1,0 +1,324 @@
+{
+  "version": 1,
+  "features": {
+    "aquarium-world": {
+      "id": "aquarium-world",
+      "name": "Aquarium World and Migration",
+      "description": "Owns fish populations, visible pools, Z-order clipping regions, folder portals, Bayesian destination choices, food bursts, and persisted residence state.",
+      "files": [
+        "src/core/world.rs"
+      ],
+      "dependsOn": [
+        "domain-types",
+        "circadian-habitat",
+        "motion-foraging",
+        "usage-identity"
+      ],
+      "invariants": [
+        "Desktop is depth zero; container transitions never exceed depth four, and candidate destinations at the hard capacity of 64 receive zero posterior weight.",
+        "During active hours, free Desktop gets 90 percent of habitat mass when containers are available; outside active hours it gets 10 percent.",
+        "Startup reassessment uses a 12-second interval for 60 seconds, steady reassessment uses 300 seconds, activity boundaries trigger another decision, and choices are staggered.",
+        "Open or modified folder visits update evidence; file-open evacuation moves residents exactly one parent level, while focus alone does not evacuate them.",
+        "Food drops require eligible exposed background, rapid clicks within 350 ms grow bursts to at most five, and the pellet collection is capped at 100 with oldest eviction.",
+        "Only visible parts of fish, food, and bubbles are rendered according to ordered window occlusion; closed or hidden containers leave residents dormant until an eligible pool appears.",
+        "State saves population identity, residence, valid positions, and visit history on change and shutdown, without writing positions on every frame."
+      ]
+    },
+    "circadian-habitat": {
+      "id": "circadian-habitat",
+      "name": "Circadian Habitat Decisions",
+      "description": "Computes local-hour activity and depth-aware habitat goals, crowding pressure, and portal encounter probabilities.",
+      "files": [
+        "src/core/circadian.rs"
+      ],
+      "dependsOn": [
+        "domain-types"
+      ],
+      "invariants": [
+        "Active-hour start is inclusive and end is exclusive; equal endpoints mean active all day and overnight intervals wrap across midnight.",
+        "Normal habitat decisions use a 300-second interval; outside active hours increases descent pressure while active fish favor the Desktop.",
+        "Depth attenuation for dive attempts is max(0.85^depth, 0.45), and crowding begins above the soft container capacity of 12."
+      ]
+    },
+    "configuration": {
+      "id": "configuration",
+      "name": "Configuration and Migration",
+      "description": "Loads, validates, migrates, backs up, and atomically persists shared JSON settings and converts editable species settings to runtime data.",
+      "files": [
+        "src/core/config.rs",
+        "assets/config.json"
+      ],
+      "dependsOn": [
+        "domain-types",
+        "species-visuals"
+      ],
+      "invariants": [
+        "config_version is 1; future versions, invalid values, or malformed JSON must not be silently accepted as current configuration.",
+        "Unparseable or incompatible config bytes are copied to a unique .bak file before defaults replace the live file, and a notice is available to the UI.",
+        "Writes validate first, create a unique temporary file, sync it, and replace the destination atomically.",
+        "Only en and vi are valid languages; species counts sum to 1..1000, hours are 0..23, scale is 0.5..2.0, and combined glyph length is at most 12 characters.",
+        "At least one configured species must have an archetype other than PatrolPredator."
+      ]
+    },
+    "daemon-control": {
+      "id": "daemon-control",
+      "name": "Daemon Lifecycle and State Paths",
+      "description": "Provides cross-platform process start, stop, PID guard, running status, executable lookup, and state file locations.",
+      "files": [
+        "src/core/daemon.rs"
+      ],
+      "dependsOn": null,
+      "invariants": [
+        "Only one daemon instance may hold the PID guard; stale PID records must not identify an unrelated process as the aquarium.",
+        "State paths use the platform-specific user location and are shared with UI and updater control actions.",
+        "Stop and start operations must target the expected khoai-fish executable and preserve graceful state flushing."
+      ]
+    },
+    "domain-types": {
+      "id": "domain-types",
+      "name": "Shared Domain Types",
+      "description": "Exports core modules and shared Rust data structures for species, fish, food, geometry, window pools, and runtime configuration.",
+      "files": [
+        "src/lib.rs",
+        "src/core/mod.rs",
+        "src/core/types.rs"
+      ],
+      "dependsOn": null,
+      "invariants": [
+        "Fish ownership is represented by both current_container and owner_window_id; dormant residents can have no visible owner.",
+        "Runtime Config validation requires FPS 1..120, total fish 1..1000, a finite positive food smell radius, a nonnegative finite cursor radius, and dive probability 0..1.",
+        "Species behavior uses one of the five BehaviorArchetype variants, and FishState and HabitatGoal values remain distinct state machines."
+      ]
+    },
+    "motion-foraging": {
+      "id": "motion-foraging",
+      "name": "Fish Motion and Foraging Physics",
+      "description": "Implements behavior archetype steering, flocking, cursor avoidance, food scent pursuit, pellet motion, and normalized migration weighting.",
+      "files": [
+        "src/core/physics.rs"
+      ],
+      "dependsOn": [
+        "domain-types"
+      ],
+      "invariants": [
+        "Posterior weights combine visit score, recency, remaining capacity, and distance, normalize over eligible candidates, and give full containers zero weight.",
+        "If all container weights are zero, habitat selection falls back to the Desktop.",
+        "Food is reachable only through compatible container/window chains and must have an intercept inside its pool; scent pursuit accelerates with bounded turning.",
+        "Food lifetime is 120 seconds, and pellet velocity is damped rather than teleported to its destination."
+      ]
+    },
+    "platform-contracts": {
+      "id": "platform-contracts",
+      "name": "Platform Abstraction",
+      "description": "Defines renderer, window tracker, file watcher, input and window metadata contracts consumed by the daemon and UI.",
+      "files": [
+        "src/platform/mod.rs"
+      ],
+      "dependsOn": [
+        "domain-types",
+        "aquarium-world"
+      ],
+      "invariants": [
+        "OverlayRenderer provides screen bounds, nonblocking input collection, and world rendering.",
+        "WindowTracker returns pool geometry and target paths while FileWatcher emits open, change, modified, and removed events.",
+        "Platform modules compile only for their respective Linux or Windows targets."
+      ]
+    },
+    "project-build": {
+      "id": "project-build",
+      "name": "Project Build and Documentation",
+      "description": "Defines the Rust package, two binaries, target-specific dependencies, release profile, repository guidance, and illustrative assets.",
+      "files": [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config.toml",
+        ".gitignore",
+        "README.md",
+        "LICENSE",
+        "assets/picture/app.png",
+        "assets/picture/desktop.png",
+        "assets/picture/feet.png",
+        "assets/picture/folder.png"
+      ],
+      "dependsOn": null,
+      "invariants": [
+        "Cargo.toml declares both khoai-fish and khoai-fish-ui binaries and keeps Linux X11 and Windows dependencies target-gated.",
+        "The default runtime is 75 fish at 30 FPS; supported configuration ranges are 1 to 1,000 fish and 1 to 120 FPS.",
+        "No fixed resident-memory target is specified in the repository; resource claims must use implemented bounds and measured data rather than an invented RSS budget."
+      ]
+    },
+    "release-packaging": {
+      "id": "release-packaging",
+      "name": "CI and Release Packaging",
+      "description": "Tests and builds both targets, assembles Debian and Windows installers with desktop integration assets, and publishes versioned release assets.",
+      "files": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        "packaging/linux/khoai-fish-ui.desktop",
+        "packaging/linux/khoai-fish.svg",
+        "packaging/windows/khoai-fish.iss",
+        "packaging/windows/khoai-fish.ico"
+      ],
+      "dependsOn": [
+        "project-build",
+        "runtime-orchestration",
+        "settings-ui",
+        "self-updater"
+      ],
+      "invariants": [
+        "CI tests and release builds both Linux and Windows with Cargo.lock via --locked.",
+        "A release is created only when Cargo.toml version lacks an existing v-prefixed tag; both platform builds must succeed before publication.",
+        "The Debian package contains both binaries plus the desktop entry and icon; the Windows installer contains both executables and icon.",
+        "Release assets retain the names khoai-fish_\u003cversion\u003e_amd64.deb and khoai-fish-setup.exe because the updater selects those names.",
+        "The Windows installer is per-user with lowest privileges, closes applications before replacement, and launches daemon and UI after install."
+      ]
+    },
+    "runtime-orchestration": {
+      "id": "runtime-orchestration",
+      "name": "Aquarium Runtime and CLI",
+      "description": "Dispatches UI, daemon, and update modes and runs platform loops that synchronize windows, file events, configuration, world steps, rendering, and state saves.",
+      "files": [
+        "src/main.rs"
+      ],
+      "dependsOn": [
+        "configuration",
+        "aquarium-world",
+        "circadian-habitat",
+        "platform-contracts",
+        "x11-backend",
+        "windows-backend",
+        "daemon-control",
+        "settings-ui",
+        "self-updater"
+      ],
+      "invariants": [
+        "Daemon mode acquires the single-instance guard, resolves an existing Desktop directory, restores state before simulation, and flushes state on graceful exit.",
+        "Linux and Windows loops hot-reload shared config; a Desktop path change requires restart, and species changes rebuild the world while inheriting usage history.",
+        "Simulation clamps elapsed time to 0.5 seconds and advances in at most 0.1-second substeps; active frames follow configured FPS and idle frames park for 500 ms.",
+        "File and window events update pools, visibility, visits, feeding, and migration before rendering the current world."
+      ]
+    },
+    "self-updater": {
+      "id": "self-updater",
+      "name": "Self Update",
+      "description": "Checks GitHub Releases for a newer version, validates the selected platform asset URL, downloads it, installs it, and restarts the aquarium.",
+      "files": [
+        "src/core/updater.rs"
+      ],
+      "dependsOn": [
+        "daemon-control"
+      ],
+      "invariants": [
+        "Only versions newer than CARGO_PKG_VERSION are installable, and asset URLs must begin with the repository's GitHub release download prefix.",
+        "Linux selects the exact versioned amd64 .deb; Windows selects a setup executable and rejects a missing or empty installer.",
+        "Downloads use a new temporary file and remove failed partial files; portable Linux swaps both binaries with backups and restores the daemon binary if the UI swap fails.",
+        "System Debian installs use pkexec apt-get; portable Linux extracts and swaps the package; Windows launches the downloaded installer silently.",
+        "On Linux installation failure, attempt to restart the prior daemon, and expose Checking, Downloading, Installing, and Restarting stages to callers."
+      ]
+    },
+    "settings-ui": {
+      "id": "settings-ui",
+      "name": "Bilingual Settings UI",
+      "description": "Implements the egui configuration app, live simulation preview, English and Vietnamese labels, daemon controls, autostart, and update progress.",
+      "files": [
+        "src/ui.rs",
+        "src/bin/khoai-fish-ui.rs"
+      ],
+      "dependsOn": [
+        "configuration",
+        "aquarium-world",
+        "motion-foraging",
+        "species-visuals",
+        "platform-contracts",
+        "x11-backend",
+        "windows-backend",
+        "daemon-control",
+        "self-updater"
+      ],
+      "invariants": [
+        "Every UI translation key has both English and Vietnamese text, and switching EN or VI changes labels immediately while language persists through shared AppConfig.",
+        "Save Config atomically writes the default config path and hot-reloads the daemon; Pause or Resume persists paused state.",
+        "Save and Apply Reset requires explicit UI confirmation before saved fish state is cleared and a new population starts.",
+        "Live preview uses the same species motion and sprite calculations as runtime, and update checking and installation progress do not block the egui frame.",
+        "Linux autostart manages the user's XDG autostart entry; Windows autostart manages the user Startup batch file."
+      ]
+    },
+    "species-visuals": {
+      "id": "species-visuals",
+      "name": "Species and Sprite Geometry",
+      "description": "Supplies the twelve default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview.",
+      "files": [
+        "assets/species.json",
+        "src/core/sprite.rs"
+      ],
+      "dependsOn": [
+        "domain-types"
+      ],
+      "invariants": [
+        "Default species data must deserialize into Species and provide stable IDs, sprites, behavior archetypes, active hours, and color fields.",
+        "Head glyphs remain upright while positions rotate and wave; directional tail glyphs and Braille patterns mirror with facing.",
+        "A flare sprite is used only when its character count matches the main sprite, and glyph rotation uses 72 buckets."
+      ]
+    },
+    "usage-identity": {
+      "id": "usage-identity",
+      "name": "Visit History and Folder Identity",
+      "description": "Canonicalizes folder, shortcut, shell, and app identities and tracks recent and decayed usage evidence.",
+      "files": [
+        "src/core/usage.rs"
+      ],
+      "dependsOn": null,
+      "invariants": [
+        "Folder symlinks and directory shortcuts resolve to the same canonical folder identity when their targets can be resolved.",
+        "Usage score storage is bounded to 64 entries and applies time decay; recency weights use a 30-minute half-life with a 0.1 floor.",
+        "Windows shell icon labels are sanitized and classified before folder usage is recorded."
+      ]
+    },
+    "windows-backend": {
+      "id": "windows-backend",
+      "name": "Windows Overlay and Explorer Tracking",
+      "description": "Implements layered Win32 rendering, click-through input, monitor geometry, Explorer and shell icon classification, Z-order scanning, and Desktop watching.",
+      "files": [
+        "src/platform/windows.rs"
+      ],
+      "dependsOn": [
+        "platform-contracts",
+        "aquarium-world",
+        "configuration",
+        "species-visuals",
+        "usage-identity"
+      ],
+      "invariants": [
+        "The layered overlay is topmost, transparent, a tool window, and nonactivating; WM_NCHITTEST returns HTTRANSPARENT.",
+        "Overlay geometry follows the primary monitor rcMonitor, while the Desktop swim floor ends at rcWork.bottom and retains monitor top and full width.",
+        "Per-monitor DPI awareness and alpha-composited frame clearing must keep covered pixels transparent and input available to underlying windows.",
+        "Exclude the overlay itself, invisible, cloaked, and minimized windows from tracked pools; only Explorer folders or explicitly allowed app classes become pools.",
+        "Windows session-end and close messages flush the prepared world state, and Desktop inventory is capped at 10,000 nodes."
+      ]
+    },
+    "x11-backend": {
+      "id": "x11-backend",
+      "name": "Linux X11 Overlay and Tracking",
+      "description": "Implements X11/XRender/XShape drawing, EWMH and root-tree Z-order tracking, folder and icon discovery, click input, and recursive Desktop watching.",
+      "files": [
+        "src/platform/linux.rs"
+      ],
+      "dependsOn": [
+        "platform-contracts",
+        "aquarium-world",
+        "configuration",
+        "species-visuals",
+        "usage-identity"
+      ],
+      "invariants": [
+        "Reject Wayland and XWayland before creating an overlay, and require X11 SHAPE for click-through input.",
+        "The overlay covers the X11 root screen, keeps an empty input shape, and remains above clients while pixels over occluders stay fully transparent.",
+        "Stacking merges EWMH clients with root-tree fallback, preserves unlisted panel and popup order, resolves reparented clients, and excludes hidden, minimized, and other-workspace windows.",
+        "Use workarea and dock or panel struts for the Desktop swim floor while keeping full root width and top edge; clip partially covered sprites and food.",
+        "Only recognized file-manager classes create folder pools; ambiguous titles do not map to an arbitrary folder.",
+        "Scan through depth four with at most 10,000 nodes, avoid symlink traversal, and retain file-open detection through inotify in addition to notify.",
+        "Cache glyph masks and repaint dirty sprite rectangles; use one-bit XShape fallback when no ARGB visual is available."
+      ]
+    }
+  }
+}

@@ -1,0 +1,30 @@
+@startuml
+title Desktop Overlay Render Loop
+start
+:Load shared config and restore population;
+:Create X11 or Win32 overlay, tracker, and watcher;
+if (Platform is Linux X11?) then (yes)
+  :Reject Wayland or XWayland;
+  :Require SHAPE and create click-through overlay;
+else (Windows)
+  :Enable per-monitor DPI awareness;
+  :Create layered, transparent, nonactivating overlay;
+endif
+repeat
+  :Read input and queued file/config events;
+  if (Config changed?) then (yes)
+    :Validate and hot-reload settings;
+    :Rebuild species world when species changed;
+  endif
+  :Scan windows, pools, stacking, and work area when due;
+  :Merge Z-order with Desktop and compute visible regions;
+  :Record visits and process folder changes;
+  :Advance world in substeps of at most 0.1 second;
+  :Clip fish, pellets, and bubbles to visible regions;
+  :Render frame and clear old pixels;
+  :Save changed state on interval;
+  :Park for active FPS or 500 ms idle frame;
+repeat while (No quit or stop signal?) is (yes)
+:Save state on shutdown;
+stop
+@enduml

@@ -1,0 +1,35 @@
+@startuml
+title Bayesian Folder and App Migration
+start
+:Observe visible folders, allowed apps, portals, visits, and local hour;
+:Determine species active state using local start-inclusive and end-exclusive hours;
+if (Activity boundary or decision timer due?) then (yes)
+  :Stagger habitat decision;
+  :Build candidate evidence from visit score, recency, distance, and capacity;
+  :Give full containers zero weight;
+  :Normalize posterior over eligible containers;
+  if (Any eligible container?) then (yes)
+    :Assign Desktop mass 90 percent if active, 10 percent otherwise;
+    :Sample Desktop or container destination;
+  else (no)
+    :Select Desktop;
+  endif
+  if (Child folder chosen?) then (yes)
+    :Find visible parent portal and approach it;
+    :Apply depth-attenuated contact probability;
+    if (Contact succeeds?) then (yes)
+      :Move one level into child and set two-second cooldown;
+    endif
+  else (stay or ascend)
+    :Stay or ascend one level via parent portal;
+  endif
+endif
+if (Container closed or hidden?) then (yes)
+  :Mark residents dormant until an eligible pool appears;
+endif
+if (File-open event for resident file?) then (yes)
+  :Evacuate exactly one parent level;
+endif
+:Persist residence and visit history when changed;
+stop
+@enduml

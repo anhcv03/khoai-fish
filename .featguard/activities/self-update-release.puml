@@ -1,0 +1,35 @@
+@startuml
+title Build, Publish, and Install Release
+start
+:Read Cargo.toml version;
+if (v-prefixed tag already exists?) then (yes)
+  :Skip release publication;
+  stop
+endif
+fork
+  :Test and build locked Linux binaries;
+  :Package versioned amd64 Debian installer;
+fork again
+  :Test and build locked Windows binaries;
+  :Package Inno Setup installer;
+end fork
+:Publish both installers to GitHub Releases;
+:User checks latest release in UI or CLI;
+if (Newer version available?) then (yes)
+  :Select platform asset and validate repository release URL;
+  :Download installer into temporary file;
+  if (Windows?) then (yes)
+    :Check nonempty installer and launch silent per-user setup;
+  else (Linux)
+    if (Installed Debian package?) then (yes)
+      :Stop daemon and install package with pkexec apt-get;
+    else (portable)
+      :Extract package and swap both binaries with rollback backups;
+    endif
+    :Restart daemon and relaunch UI;
+  endif
+else (no)
+  :Report current version;
+endif
+stop
+@enduml
