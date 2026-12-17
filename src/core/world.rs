@@ -3657,6 +3657,41 @@ mod tests {
     }
 
     #[test]
+    fn desktop_fish_and_food_return_when_a_cover_is_moved() {
+        use rand::rngs::mock::StepRng;
+        for over_apps in [false, true] {
+            let mut w = world();
+            w.fish.truncate(1);
+            w.fish_over_windows = over_apps;
+            let screen = w.pools[0].bounds;
+            let mut cover = ScreenWindow {
+                window_id: 42,
+                bounds: screen,
+                is_desktop: false,
+            };
+            let mut rng = StepRng::new(0, 0);
+            w.sync_visibility(&[cover.clone()]);
+            w.advance_offscreen(15., 12, &mut rng);
+            w.set_active_interaction(Some(42), (700., 400.));
+            w.handle_click(700., 400., 0);
+            assert!(w.food.is_empty());
+            cover.bounds.w = 400;
+            w.sync_visibility(&[cover]);
+            w.advance_offscreen(0.1, 12, &mut rng);
+            let regions = w.fish_visible_regions(&w.fish[0]);
+            assert!(regions.iter().any(|r| r.contains(700., 400.)));
+            assert_eq!(regions.iter().any(|r| r.contains(200., 400.)), over_apps);
+            w.set_active_interaction(None, (700., 400.));
+            w.handle_click(700., 400., 100);
+            assert_eq!(w.food.len(), 1);
+            assert_eq!(w.food[0].owner_window_id, None);
+            w.set_active_interaction(None, (200., 400.));
+            w.handle_click(200., 400., 200);
+            assert_eq!(w.food.len(), 1);
+        }
+    }
+
+    #[test]
     fn windows_overlay_wakes_fish_without_exposing_the_desktop_to_clicks() {
         use rand::rngs::mock::StepRng;
         let mut w = world();

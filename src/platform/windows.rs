@@ -46,7 +46,10 @@ use windows_sys::Win32::{
     UI::{
         Controls::{LVIR_ICON, LVITEMW, LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMTEXTW},
         HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-        Input::KeyboardAndMouse::*,
+        Input::{
+            GetRawInputData, KeyboardAndMouse::*, RegisterRawInputDevices, RAWINPUT,
+            RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT, RIM_TYPEMOUSE,
+        },
         Shell::ShellLink,
         WindowsAndMessaging::*,
     },
@@ -532,6 +535,7 @@ pub struct WindowsOverlay {
     fonts: HashMap<i32, HGDIOBJ>,
     glyphs: HashMap<(char, i32, u8), Arc<GlyphMask>>,
     started: Instant,
+    raw_mouse: bool,
     mouse_down: bool,
     paused: bool,
     shown: bool,
@@ -582,6 +586,15 @@ impl WindowsOverlay {
             if hwnd.is_null() {
                 return Err(last_error());
             }
+            // Receive short clicks even between frames. Leave normal mouse delivery intact.
+            let mouse = RAWINPUTDEVICE {
+                usUsagePage: 1,
+                usUsage: 2,
+                dwFlags: RIDEV_INPUTSINK,
+                hwndTarget: hwnd,
+            };
+            let raw_mouse =
+                RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0;
             SetBkMode(mask.dc, OPAQUE as i32);
             SetBkColor(mask.dc, 0);
             SetTextColor(mask.dc, 0x00ff_ffff);
@@ -594,6 +607,7 @@ impl WindowsOverlay {
                 fonts: HashMap::new(),
                 glyphs: HashMap::new(),
                 started: Instant::now(),
+                raw_mouse,
                 mouse_down: false,
                 paused: false,
                 shown: false,
@@ -970,6 +984,27 @@ impl OverlayRenderer for WindowsOverlay {
                     input.quit = true;
                     break;
                 }
+                if self.raw_mouse && message.message == WM_INPUT {
+                    let mut raw: RAWINPUT = zeroed();
+                    let mut size = size_of::<RAWINPUT>() as u32;
+                    let read = GetRawInputData(
+                        message.lParam as _,
+                        RID_INPUT,
+                        (&mut raw as *mut RAWINPUT).cast(),
+                        &mut size,
+                        size_of::<RAWINPUTHEADER>() as u32,
+                    );
+                    if read == size_of::<RAWINPUT>() as u32
+                        && raw.header.dwType == RIM_TYPEMOUSE
+                        && u32::from(raw.data.mouse.Anonymous.Anonymous.usButtonFlags)
+                            & RI_MOUSE_LEFT_BUTTON_DOWN
+                            != 0
+                    {
+                        input
+                            .clicks
+                            .push((message.pt.x as f32, message.pt.y as f32, message.time));
+                    }
+                }
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
@@ -988,16 +1023,18 @@ impl OverlayRenderer for WindowsOverlay {
                 return Err(last_error());
             }
             input.cursor = (point.x as f32, point.y as f32);
-            let button_state = GetAsyncKeyState(VK_LBUTTON as i32);
-            let pressed = button_state < 0;
-            if (pressed && !self.mouse_down) || (button_state as u16 & 1) != 0 {
-                input.clicks.push((
-                    input.cursor.0,
-                    input.cursor.1,
-                    self.started.elapsed().as_millis() as u32,
-                ));
+            if !self.raw_mouse {
+                let button_state = GetAsyncKeyState(VK_LBUTTON as i32);
+                let pressed = button_state < 0;
+                if (pressed && !self.mouse_down) || (button_state as u16 & 1) != 0 {
+                    input.clicks.push((
+                        input.cursor.0,
+                        input.cursor.1,
+                        self.started.elapsed().as_millis() as u32,
+                    ));
+                }
+                self.mouse_down = pressed;
             }
-            self.mouse_down = pressed;
             let foreground = GetForegroundWindow();
             input.active_window_id = (!foreground.is_null()).then_some(foreground as usize as u64);
         }
@@ -1297,6 +1334,96 @@ fn match_folder(
         .then(|| shell_container(desktop, &title, 0))
 }
 
+fn shell_surface(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW")
+}
+
+// Explorer can leave another application focused when the wallpaper is clicked.
+// Resolve the actual hit independently of keyboard focus and migration tracking.
+pub fn interaction_window(x: f32, y: f32, focused: Option<u64>) -> Option<u64> {
+    let hit = unsafe {
+        WindowFromPoint(POINT {
+            x: x as i32,
+            y: y as i32,
+        })
+    };
+    if hit.is_null() {
+        return focused;
+    }
+    let root = unsafe { GetAncestor(hit, GA_ROOT) };
+    if shell_surface(&window_class(root)) || hit == unsafe { GetDesktopWindow() } {
+        None
+    } else {
+        Some(root as usize as u64)
+    }
+}
+
+// A fullscreen shell helper may report a monitor-sized rectangle even when
+// Windows routes input straight through it. Test interior points only, away
+// from the rounded corners and invisible resize borders of genuine windows.
+fn wallpaper_probes(work: Rect) -> Vec<POINT> {
+    let mut probes = Vec::new();
+    for i in [1, 3, 5] {
+        for j in [1, 3, 5] {
+            let x = work.x + work.w * i / 6;
+            let y = work.y + work.h * j / 6;
+            if interaction_window(x as f32, y as f32, Some(u64::MAX)).is_none() {
+                probes.push(POINT { x, y });
+            }
+        }
+    }
+    probes
+}
+
+fn spans_exposed_wallpaper(bounds: Rect, work: Rect, probes: &[POINT]) -> bool {
+    bounds.w >= work.w
+        && bounds.h >= work.h
+        && probes.iter().any(|p| {
+            p.x > bounds.x + 12
+                && p.x < bounds.x + bounds.w - 12
+                && p.y > bounds.y + 12
+                && p.y < bounds.y + bounds.h - 12
+        })
+}
+
+fn desktop_host(hwnd: HWND) -> bool {
+    shell_surface(&window_class(hwnd))
+        && unsafe {
+            IsWindowVisible(hwnd) != 0
+                && !FindWindowExW(hwnd, null_mut(), wide("SHELLDLL_DefView").as_ptr(), null())
+                    .is_null()
+        }
+}
+
+fn transparent_helper(hwnd: HWND, class: &str) -> bool {
+    if matches!(
+        class,
+        OVERLAY_CLASS
+            | "MSCTFIME UI"
+            | "IME"
+            | "CicLoaderWndClass"
+            | "ForegroundStaging"
+            | "DDEMLEvent"
+            | "Base_PowerMessageWindow"
+    ) {
+        return true;
+    }
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    if style & WS_EX_LAYERED == 0 {
+        return false;
+    }
+    if style & WS_EX_TRANSPARENT != 0 {
+        return true;
+    }
+    let mut alpha = 255;
+    let mut flags = 0;
+    unsafe {
+        GetLayeredWindowAttributes(hwnd, null_mut(), &mut alpha, &mut flags) != 0
+            && flags & LWA_ALPHA != 0
+            && alpha == 0
+    }
+}
+
 impl WindowTracker for WindowsOverlay {
     fn windows(&mut self, desktop: &Path, paths: &[PathBuf]) -> Result<Vec<WindowPool>> {
         let mut pools = Vec::new();
@@ -1305,7 +1432,14 @@ impl WindowTracker for WindowsOverlay {
             bounds: self.bounds,
             is_desktop: true,
         }];
-        for hwnd in top_level_windows().into_iter().rev() {
+        // EnumWindows is front to back. Wallpaper hosts and shell helpers behind
+        // the icon view cannot cover it, regardless of their reported rectangle.
+        let mut windows = top_level_windows();
+        let mut probes = None;
+        if let Some(index) = windows.iter().position(|&hwnd| desktop_host(hwnd)) {
+            windows.truncate(index + 1);
+        }
+        for hwnd in windows.into_iter().rev() {
             if hwnd == self.hwnd || unsafe { IsWindowVisible(hwnd) } == 0 || is_cloaked(hwnd) {
                 continue;
             }
@@ -1317,7 +1451,19 @@ impl WindowTracker for WindowsOverlay {
                 continue;
             };
             let class = window_class(hwnd);
-            let is_desktop = class == "Progman" || class == "WorkerW";
+            let is_desktop = shell_surface(&class);
+            if !is_desktop
+                && (transparent_helper(hwnd, &class)
+                    || (bounds.w >= self.swim_bounds.w
+                        && bounds.h >= self.swim_bounds.h
+                        && spans_exposed_wallpaper(
+                            bounds,
+                            self.swim_bounds,
+                            probes.get_or_insert_with(|| wallpaper_probes(self.swim_bounds)),
+                        )))
+            {
+                continue;
+            }
             let title = window_title(hwnd);
             if unsafe { IsIconic(hwnd) } != 0 {
                 continue;
@@ -1691,6 +1837,31 @@ pub fn desktop_icon_positions(desktop: &Path, paths: &[PathBuf]) -> HashMap<Path
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_hit_can_disprove_a_fullscreen_cover_but_not_a_normal_app() {
+        let work = Rect {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        };
+        let point = [POINT { x: 960, y: 520 }];
+        assert!(spans_exposed_wallpaper(work, work, &point));
+        assert!(!spans_exposed_wallpaper(work, work, &[]));
+        assert!(!spans_exposed_wallpaper(
+            Rect { w: 1200, ..work },
+            work,
+            &point
+        ));
+        assert!(!spans_exposed_wallpaper(
+            Rect { x: 1920, ..work },
+            work,
+            &point
+        ));
+        assert!(shell_surface("WorkerW") && shell_surface("Progman"));
+        assert!(!shell_surface("CabinetWClass"));
+    }
 
     #[test]
     fn monitor_swim_bounds_keep_full_top_and_width_above_taskbar() {

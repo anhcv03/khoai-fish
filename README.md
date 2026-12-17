@@ -220,7 +220,7 @@ Folder pools use normal windows from Thunar, Nautilus (`org.gnome.Nautilus` incl
 
 ![Click-to-feed radial pellet burst with fish foraging on the desktop](assets/picture/feet.png)
 
-Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Rapid pointer movement can shift a food drop by one frame because clicks use the latest pointer sample.
+Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Windows uses the mouse event position for feeding, with frame polling as a fallback. Desktop clicks work even when another app retains keyboard focus. Only windows above the Explorer desktop can obscure the wallpaper.
 
 Pellets burst radially in 2D with random speed, slow to a stop, and stay in the clicked Desktop or folder pool. Fish detect reachable pellets within `food_smell_radius` (or their species override), accelerate into a sprint, and turn at a limited rate for curved pursuit. They also avoid the cursor, flock, and bounce at boundaries. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
 

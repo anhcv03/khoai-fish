@@ -624,7 +624,8 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             }
             last_icons = start;
         }
-        if last_windows.elapsed() >= Duration::from_millis(150)
+        if !input.clicks.is_empty()
+            || last_windows.elapsed() >= Duration::from_millis(150)
             || input.active_window_id != last_focused_window_id
         {
             let pools = overlay.windows(&desktop, &world.containers)?;
@@ -676,10 +677,16 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             }
             last_focused_window_id = input.active_window_id;
         }
-        world.set_active_interaction(input.active_window_id, input.cursor);
         for (x, y, time) in input.clicks {
+            let target = platform::windows::interaction_window(x, y, input.active_window_id);
+            world.set_active_interaction(target, (x, y));
             world.handle_click(x, y, time);
         }
+        let (x, y) = input.cursor;
+        world.set_active_interaction(
+            platform::windows::interaction_window(x, y, input.active_window_id),
+            input.cursor,
+        );
         let hour = circadian::current_local_hour();
         let mut remaining = elapsed.min(0.5);
         while remaining > 0.00001 {
