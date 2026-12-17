@@ -148,3 +148,6 @@ mod tests {
         assert!(visual_facing_left(0.0, true));
     }
 }
+
+#[cfg(any(windows, test))]
+pub mod natural;

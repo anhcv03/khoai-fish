@@ -21,6 +21,11 @@ repeat
   :Record visits and process folder changes;
   :Advance world in substeps of at most 0.1 second;
   :Clip fish, pellets, and bubbles to visible regions;
+  if (Windows and unmodified stock sprite?) then (yes)
+    :Shade body, scales, fins and animated tail;
+  else (no)
+    :Draw directional glyphs;
+  endif
   :Render frame and clear old pixels;
   :Save changed state on interval;
   :Park for active FPS or 500 ms idle frame;

@@ -249,10 +249,11 @@
     "species-visuals": {
       "id": "species-visuals",
       "name": "Species and Sprite Geometry",
-      "description": "Supplies the twelve default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview.",
+      "description": "Supplies the twelve default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview. Provides shaded, animated stock fish portraits for Windows.",
       "files": [
         "assets/species.json",
-        "src/core/sprite.rs"
+        "src/core/sprite.rs",
+        "src/core/sprite/natural.rs"
       ],
       "dependsOn": [
         "domain-types"
@@ -280,7 +281,7 @@
     "windows-backend": {
       "id": "windows-backend",
       "name": "Windows Overlay and Explorer Tracking",
-      "description": "Implements layered Win32 rendering, click-through input, monitor geometry, Explorer and shell icon classification, Z-order scanning, and Desktop watching.",
+      "description": "Implements layered Win32 rendering, click-through input, monitor geometry, Explorer and shell icon classification, Z-order scanning, and Desktop watching. Uses natural portraits for stock fish and glyph rendering for customized sprites.",
       "files": [
         "src/platform/windows.rs"
       ],
