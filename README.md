@@ -192,7 +192,7 @@ cargo test platform::linux::tests -- --ignored --test-threads=1
 | `src/ui.rs` | `eframe`/`egui` GUI with `rfd` folder selection. |
 | `src/main.rs` | GUI/daemon dispatch, platform event loops, file watching, config reload, simulation steps, and state saves. |
 
-The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork.bottom` for its swim floor, Per-Monitor DPI awareness, and transparent hit testing. Visible fish are clipped around covered desktop regions on both platforms.
+The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork.bottom` for its swim floor, Per-Monitor DPI awareness, and transparent hit testing. On Windows, desktop fish swim over application windows by default. Clear **Show desktop fish over windows** in **System & Updates** and save to restrict them to exposed desktop areas. Feeding still requires exposed background. Linux keeps desktop clipping.
 
 Linux XRender caches glyph masks and repaints dirty sprite rectangles. Servers without an ARGB visual use a one-bit XShape fallback.
 

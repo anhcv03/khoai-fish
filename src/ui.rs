@@ -91,6 +91,7 @@ enum Key {
     Cancel,
     Running,
     Stopped,
+    FishOverWindows,
     StartAquarium,
     StopAquarium,
     SaveConfig,
@@ -197,6 +198,7 @@ const TEXT: &[(&str, &str)] = &[
     ("Cancel", "Hủy"),
     ("Running", "Đang chạy"),
     ("Stopped", "Đã dừng"),
+    ("Show desktop fish over windows", "Hiện cá trên cửa sổ ứng dụng"),
     ("Start Aquarium", "Khởi chạy bể cá"),
     ("Stop Aquarium", "Dừng bể cá"),
     ("Save Config", "Lưu cấu hình"),
@@ -1292,6 +1294,12 @@ impl FishUi {
             ui.text_edit_singleline(&mut self.config.desktop_path);
         });
         ui.checkbox(&mut self.config.autostart, t.tr(Key::Autostart));
+        if cfg!(windows) {
+            ui.checkbox(
+                &mut self.config.fish_over_windows,
+                t.tr(Key::FishOverWindows),
+            );
+        }
         let running = daemon::running_pid();
         let paused = config::load_or_create(&self.path).map(|config| config.paused);
         let is_running = matches!(running.as_ref(), Ok(Some(_)));

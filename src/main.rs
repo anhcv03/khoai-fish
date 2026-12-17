@@ -449,6 +449,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
     let mut world =
         World::new_with_counts(runtime, species, &counts, desktop.clone(), overlay.bounds())?;
     world.set_desktop_work_rect(overlay.desktop_work_rect());
+    world.fish_over_windows = app_config.fish_over_windows;
     world.enable_feeding = app_config.enable_feeding;
     world.enable_bubbles = app_config.enable_bubbles;
     world.enable_resize_ejection = app_config.enable_resize_ejection;
@@ -551,6 +552,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
                         &next.priority_keywords,
                         &next.ignored_keywords,
                     );
+                    world.fish_over_windows = next.fish_over_windows;
                     overlay.set_allowed_app_classes(&next.allowed_app_classes);
                     overlay.set_paused(next.paused);
                     app_config = next;

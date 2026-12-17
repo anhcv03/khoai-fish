@@ -717,6 +717,7 @@ pub struct World {
     stacking: Option<Vec<ScreenWindow>>,
     visibility: HashMap<u64, Vec<Rect>>,
     offscreen: HashMap<PathBuf, OffscreenState>,
+    pub fish_over_windows: bool,
     desktop_unseen_duration: f32,
     desktop_work_rect: Rect,
     saved_containers: Vec<PathBuf>,
@@ -901,6 +902,7 @@ impl World {
             stacking: None,
             visibility: HashMap::from([(0, vec![bounds])]),
             offscreen: HashMap::new(),
+            fish_over_windows: false,
             desktop_unseen_duration: 0.,
             desktop_work_rect: bounds,
             saved_containers: Vec::new(),
@@ -1662,7 +1664,12 @@ impl World {
             return if fish.owner_window_id == 0
                 && fish.current_container == self.pools[0].target_path
             {
-                self.visible_regions(0)
+                // Feeding and desktop interactions still use the uncovered regions.
+                if self.fish_over_windows {
+                    std::slice::from_ref(&self.desktop_work_rect)
+                } else {
+                    self.visible_regions(0)
+                }
             } else {
                 &[]
             };
@@ -2017,7 +2024,7 @@ impl World {
         let desktop_regions = self.visibility.get(&0).map(Vec::as_slice).unwrap_or(&[]);
         let desktop_portals = self.portals.get(&0).map(Vec::as_slice).unwrap_or(&[]);
         let desktop_was_asleep = self.desktop_unseen_duration >= OFFSCREEN_TIMEOUT;
-        if !desktop_regions.is_empty() {
+        if self.fish_over_windows || !desktop_regions.is_empty() {
             self.desktop_unseen_duration = 0.;
             if desktop_was_asleep {
                 for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
@@ -3647,6 +3654,30 @@ mod tests {
             f.dormant = true;
         }
         w
+    }
+
+    #[test]
+    fn windows_overlay_wakes_fish_without_exposing_the_desktop_to_clicks() {
+        use rand::rngs::mock::StepRng;
+        let mut w = world();
+        w.fish.truncate(1);
+        let screen = w.pools[0].bounds;
+        w.sync_visibility(&[ScreenWindow {
+            window_id: 99,
+            bounds: screen,
+            is_desktop: false,
+        }]);
+        let mut rng = StepRng::new(0, 0);
+        w.advance_offscreen(15., 12, &mut rng);
+        assert!(w.fish[0].dormant);
+        w.fish_over_windows = true;
+        w.advance_offscreen(0.1, 12, &mut rng);
+        assert_eq!(w.fish_visible_regions(&w.fish[0]), &[w.desktop_work_rect]);
+        assert!(w.visible_regions(0).is_empty());
+        w.advance_offscreen(15., 12, &mut rng);
+        assert!(w.needs_active_frame());
+        w.fish_over_windows = false;
+        assert!(w.fish_visible_regions(&w.fish[0]).is_empty());
     }
 
     #[test]

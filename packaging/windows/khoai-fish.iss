@@ -40,3 +40,22 @@ Filename: "{app}\khoai-fish-ui.exe"; Flags: nowait
 
 [UninstallDelete]
 Type: files; Name: "{userstartup}\khoai-fish.bat"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Overlay: HWND;
+  Attempt: Integer;
+begin
+  Result := '';
+  { A portable daemon may still own the PID file outside the install directory. }
+  Overlay := FindWindowByClassName('KhoaiFishOverlay');
+  if Overlay = 0 then Exit;
+  PostMessage(Overlay, $0010, 0, 0);
+  for Attempt := 1 to 100 do
+  begin
+    Sleep(100);
+    if FindWindowByClassName('KhoaiFishOverlay') = 0 then Exit;
+  end;
+  Result := 'Stop the running aquarium in System & Updates and retry setup.';
+end;

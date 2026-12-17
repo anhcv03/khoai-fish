@@ -832,7 +832,7 @@ impl WindowsOverlay {
     }
 
     fn fish(&mut self, world: &World, fish: &Fish, species: &Species) -> Result<()> {
-        let clip = world.visible_regions(fish.owner_window_id);
+        let clip = world.fish_visible_regions(fish);
         if clip.is_empty() || fish.dormant {
             return Ok(());
         }

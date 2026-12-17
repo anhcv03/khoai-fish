@@ -175,6 +175,8 @@ pub struct AppConfig {
     pub enable_bubbles: bool,
     pub enable_resize_ejection: bool,
     pub paused: bool,
+    #[serde(default = "default_true")]
+    pub fish_over_windows: bool,
     pub species: Vec<SpeciesConfig>,
     pub allowed_app_classes: Vec<AllowedAppClass>,
     pub priority_folders: Vec<PathBuf>,
@@ -209,6 +211,7 @@ impl Default for AppConfig {
             enable_bubbles: true,
             enable_resize_ejection: true,
             paused: false,
+            fish_over_windows: true,
             species,
             allowed_app_classes: Vec::new(),
             priority_folders: Vec::new(),
@@ -697,6 +700,21 @@ mod tests {
         assert_eq!(runtime.food_smell_radius, 300.0);
         assert_eq!(species[0].food_smell_radius, Some(120.0));
         assert_eq!(species[1].food_smell_radius, None);
+    }
+
+    #[test]
+    fn existing_configs_show_fish_over_windows_until_opted_out() {
+        let mut value = serde_json::to_value(AppConfig::default()).unwrap();
+        value.as_object_mut().unwrap().remove("fish_over_windows");
+        let mut config: AppConfig = serde_json::from_value(value).unwrap();
+        assert!(config.fish_over_windows);
+        config.fish_over_windows = false;
+        let saved = serde_json::to_value(config).unwrap();
+        assert!(
+            !serde_json::from_value::<AppConfig>(saved)
+                .unwrap()
+                .fish_over_windows
+        );
     }
 
     #[test]

@@ -20,7 +20,7 @@
         "Startup reassessment uses a 12-second interval for 60 seconds, steady reassessment uses 300 seconds, activity boundaries trigger another decision, and choices are staggered.",
         "Open or modified folder visits update evidence; file-open evacuation moves residents exactly one parent level, while focus alone does not evacuate them.",
         "Food drops require eligible exposed background, rapid clicks within 350 ms grow bursts to at most five, and the pellet collection is capped at 100 with oldest eviction.",
-        "Only visible parts of fish, food, and bubbles are rendered according to ordered window occlusion; closed or hidden containers leave residents dormant until an eligible pool appears.",
+        "Desktop fish may ignore window occlusion in Windows overlay mode. Food, bubbles and other containers retain ordered clipping. Closed or hidden containers keep dormant residents.",
         "State saves population identity, residence, valid positions, and visit history on change and shutdown, without writing positions on every frame."
       ]
     },
@@ -296,7 +296,7 @@
       "invariants": [
         "The layered overlay is topmost, transparent, a tool window, and nonactivating; WM_NCHITTEST returns HTTRANSPARENT.",
         "Overlay geometry follows the primary monitor rcMonitor, while the Desktop swim floor ends at rcWork.bottom and retains monitor top and full width.",
-        "Per-monitor DPI awareness and alpha-composited frame clearing must keep covered pixels transparent and input available to underlying windows.",
+        "Per-monitor DPI awareness and alpha compositing keep the overlay click-through. Desktop fish draw over apps by default, with optional desktop-only clipping.",
         "Exclude the overlay itself, invisible, cloaked, and minimized windows from tracked pools; only Explorer folders or explicitly allowed app classes become pools.",
         "Windows session-end and close messages flush the prepared world state, and Desktop inventory is capped at 10,000 nodes."
       ]

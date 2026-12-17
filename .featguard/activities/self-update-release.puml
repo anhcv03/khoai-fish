@@ -13,7 +13,7 @@ fork
   :Install package and run both --help commands on Debian 12;
 fork again
   :Test and build locked Windows binaries;
-  :Package Inno Setup installer;
+  :Package Windows installer that closes the old overlay before launching the new daemon and UI;
 end fork
 :Publish both installers to GitHub Releases;
 :User checks latest release in UI or CLI;
