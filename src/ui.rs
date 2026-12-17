@@ -30,6 +30,7 @@ enum Key {
     ClearFood,
     FeedHint,
     CloseUp,
+    GlyphHint,
     Appearance,
     Tails,
     Bodies,
@@ -123,6 +124,7 @@ const TEXT: &[(&str, &str)] = &[
     ("Clear food", "Xóa thức ăn"),
     ("Click inside tank to drop food", "Nhấp vào bể để thả thức ăn"),
     ("Close-up", "Cận cảnh"),
+    ("Edit a symbol to use custom glyphs and colors.", "Đổi ký tự để dùng hình và màu tùy chỉnh."),
     ("Appearance", "Ngoại hình"),
     ("Tails", "Đuôi"),
     ("Bodies", "Thân"),
@@ -419,6 +421,67 @@ fn paint_preview_fish(
 ) {
     let facing_left = visual_facing_left(pose.vx, pose.facing_left);
     let heading = visual_heading(pose.vx, pose.vy, facing_left);
+    use khoai_fish::core::sprite::natural::{artwork, stock_id, Portrait};
+    if let Some(id) = stock_id(runtime) {
+        let img = artwork(id);
+        let key = egui::Id::new(("stock-fish", id));
+        let texture = painter
+            .ctx()
+            .data(|d| d.get_temp::<egui::TextureHandle>(key))
+            .unwrap_or_else(|| {
+                let image = egui::ColorImage::from_rgba_premultiplied(
+                    [img.width() as usize, img.height() as usize],
+                    img.as_raw(),
+                );
+                let texture = painter.ctx().load_texture(
+                    format!("fish-{id}"),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                );
+                painter
+                    .ctx()
+                    .data_mut(|d| d.insert_temp(key, texture.clone()));
+                texture
+            });
+        let mut fish = Portrait {
+            id,
+            length: 92.0 * species.scale * zoom,
+            phase: pose.phase * 9.0,
+            flare: false,
+        };
+        if zoom > 1.0 {
+            let bounds = painter.clip_rect();
+            let fit = ((bounds.height() - 12.0) / (fish.height() + fish.length * heading.1.abs()))
+                .min((bounds.width() - 12.0) / fish.length)
+                .clamp(0.0, 1.0);
+            fish.length *= fit;
+        }
+        let center = origin + egui::vec2(pose.x, pose.y);
+        let axis = egui::vec2(heading.0, heading.1);
+        let normal = egui::vec2(-heading.1, heading.0) * if facing_left { -1.0 } else { 1.0 };
+        let mut mesh = egui::Mesh::with_texture(texture.id());
+        for i in 0..=24 {
+            let u = i as f32 / 24.0;
+            let (bend, scale) = fish.spine(u);
+            for v in [0.0, 1.0] {
+                let point = center
+                    + axis * ((u - 0.5) * fish.length)
+                    + normal * (bend + (v - 0.5) * fish.height() * scale);
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: point,
+                    uv: egui::pos2(u, v),
+                    color: egui::Color32::WHITE,
+                });
+            }
+            if i > 0 {
+                let j = i * 2;
+                mesh.add_triangle(j - 2, j - 1, j);
+                mesh.add_triangle(j, j - 1, j + 1);
+            }
+        }
+        painter.add(mesh);
+        return;
+    }
     let angle = upright_glyph_angle(heading, facing_left);
     let advance = 9.0 * species.scale * zoom;
     let font = egui::FontId::proportional(15.0 * species.scale * zoom);
@@ -907,12 +970,15 @@ impl FishUi {
             x: rect.width() * 0.5,
             y: rect.height() * 0.5 + (time * 1.7).sin() * 3.0,
             vx: 30.0,
-            vy: (time * 0.7).sin() * 7.0,
+            vy: (time * 0.7).sin() * 2.0,
             facing_left: false,
-            phase: time * 5.0,
+            phase: time,
         };
         let runtime = species.to_runtime(self.selected);
         paint_preview_fish(&painter, rect.min, pose, species, &runtime, 2.5);
+        if khoai_fish::core::sprite::natural::stock_id(&runtime).is_some() {
+            ui.small(t.tr(Key::GlyphHint));
+        }
         ui.columns(4, |columns| {
             appearance_column(
                 &mut columns[0],
@@ -1837,6 +1903,48 @@ pub fn run() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stock_previews_draw_textured_fish_at_both_sizes() {
+        let ctx = egui::Context::default();
+        let species = config::SpeciesConfig::default();
+        assert_eq!(species.name, "Minnow");
+        assert_eq!(species.scale, 0.75);
+        let runtime = species.to_runtime(0);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(350., 105.));
+        for zoom in [1., 2.5] {
+            let output = ctx.run(Default::default(), |ctx| {
+                let painter = ctx.debug_painter().with_clip_rect(rect);
+                paint_preview_fish(
+                    &painter,
+                    rect.min,
+                    PreviewPose {
+                        x: 175.,
+                        y: 52.,
+                        vx: 30.,
+                        vy: if zoom > 1. { 2. } else { 7. },
+                        facing_left: false,
+                        phase: 0.4,
+                    },
+                    &species,
+                    &runtime,
+                    zoom,
+                );
+            });
+            let mesh = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Mesh(m) => Some(m),
+                    _ => None,
+                })
+                .expect("stock fish must draw textured geometry");
+            assert_ne!(mesh.texture_id, egui::TextureId::default());
+            assert_eq!(mesh.indices.len(), 144);
+            assert!(mesh.vertices.iter().all(|v| rect.contains(v.pos)));
+            assert!(mesh.calc_bounds().width() > 60. * zoom);
+        }
+    }
 
     #[test]
     fn sandbox_tracks_unsaved_counts_and_food_detection() {

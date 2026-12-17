@@ -1481,10 +1481,11 @@ dependencies = [
 
 [[package]]
 name = "khoai-fish"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "eframe",
+ "image",
  "inotify",
  "notify",
  "rand 0.8.8",

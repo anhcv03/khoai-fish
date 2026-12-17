@@ -1,4 +1,4 @@
-//! Procedural side views for the stock Windows aquarium.
+//! Shared photographic artwork and swimming poses for the previews and Windows overlay.
 use crate::core::types::Species;
 use std::sync::LazyLock;
 
@@ -17,173 +17,121 @@ pub fn stock_id(s: &Species) -> Option<usize> {
         .map(|a| a.id)
 }
 
-type Color = [u8; 4];
+use image::{imageops, RgbaImage};
 
-fn tint(mut c: Color, light: f32, pearl: f32) -> Color {
-    for v in &mut c[..3] {
-        *v = (*v as f32 * light + pearl) as u8;
-    }
-    c
+// Bounds of each specimen in species order. Leave transparent space around fins.
+const BOUNDS: [(u32, u32, u32, u32); 12] = [
+    (0, 75, 415, 259),
+    (416, 70, 837, 278),
+    (839, 75, 1254, 270),
+    (0, 345, 411, 584),
+    (414, 390, 836, 549),
+    (836, 323, 1254, 609),
+    (0, 621, 412, 936),
+    (414, 660, 837, 911),
+    (837, 620, 1254, 927),
+    (0, 980, 417, 1210),
+    (417, 979, 824, 1210),
+    (828, 1004, 1254, 1185),
+];
+static ART: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
+    let atlas = image::load_from_memory(include_bytes!("../../../assets/picture/fish.png"))
+        .unwrap()
+        .into_rgba8();
+    BOUNDS
+        .iter()
+        .map(|&(x, y, right, bottom)| {
+            let mut img = imageops::crop_imm(&atlas, x, y, right - x, bottom - y).to_image();
+            // Premultiply before filtering to avoid dark fringes on translucent fins.
+            for pixel in img.pixels_mut() {
+                let a = pixel[3] as u16;
+                for c in &mut pixel.0[..3] {
+                    *c = ((*c as u16 * a + 127) / 255) as u8;
+                }
+            }
+            img
+        })
+        .collect()
+});
+
+pub fn artwork(id: usize) -> &'static RgbaImage {
+    &ART[id - 1]
 }
 
-fn edge(mut c: Color, distance: f32) -> Color {
-    c[3] = (c[3] as f32 * (distance + 0.5).clamp(0., 1.)) as u8;
-    c
-}
+static SMALL: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
+    ART.iter()
+        .map(|img| {
+            imageops::resize(
+                img,
+                112,
+                112 * img.height() / img.width(),
+                imageops::FilterType::Triangle,
+            )
+        })
+        .collect()
+});
 
 pub struct Portrait {
     pub id: usize,
-    pub body: Color,
-    pub accent: Color,
-    pub tail: Color,
-    pub eye: Color,
     pub length: f32,
     pub phase: f32,
     pub flare: bool,
 }
 
 impl Portrait {
-    // Inverse map each destination pixel into a head-right coordinate system.
-    // The wave grows toward the caudal fin, leaving the skull rigid.
-    pub fn draw(&self, heading: (f32, f32), left: bool, mut plot: impl FnMut(i32, i32, Color)) {
-        let (hx, hy) = heading;
-        let side = if left { -1. } else { 1. };
+    pub fn height(&self) -> f32 {
+        let img = artwork(self.id);
+        self.length * img.height() as f32 / img.width() as f32
+    }
+
+    // Progress from tail tip (0) to nose (1). Hold the skull steady.
+    pub fn spine(&self, u: f32) -> (f32, f32) {
+        let flex = (1. - u / 0.74).max(0.);
+        let bend = flex * flex * (self.phase + u * 4.).sin();
+        (
+            self.length * 0.072 * bend,
+            1. + flex * (if self.flare { 0.16 } else { 0.045 }) * self.phase.cos(),
+        )
+    }
+
+    pub fn draw(&self, (hx, hy): (f32, f32), left: bool, mut plot: impl FnMut(i32, i32, [u8; 4])) {
+        let img = &SMALL[self.id - 1];
+        let h = self.height();
         let l = self.length;
-        let w = ((hx.abs() * 0.52 + hy.abs() * 0.36) * l).ceil() as i32;
-        let h = ((hy.abs() * 0.52 + hx.abs() * 0.36) * l).ceil() as i32;
-        let (sin, cos) = self.phase.sin_cos();
-        for dy in -h..=h {
-            for dx in -w..=w {
-                let x = (hx * dx as f32 + hy * dy as f32) / l + 0.5;
-                if !(0.0..=1.0).contains(&x) {
+        let side = if left { -1. } else { 1. };
+        let half = h * 0.59 + l * 0.075;
+        let w = (l * hx.abs() * 0.5 + half * hy.abs()).ceil() as i32;
+        let rows = (l * hy.abs() * 0.5 + half * hx.abs()).ceil() as i32;
+        // Cache each spine sample once, even when swimming at a steep pitch.
+        let mut spine = [(0., 1.); 112];
+        for (i, s) in spine.iter_mut().enumerate() {
+            *s = self.spine(i as f32 / 111.);
+        }
+        for y in -rows..=rows {
+            for x in -w..=w {
+                let u = (hx * x as f32 + hy * y as f32) / l + 0.5;
+                if !(0.0..1.0).contains(&u) {
                     continue;
                 }
-                let bend = (0.8 - x).max(0.);
-                let y = side * (hx * dy as f32 - hy * dx as f32) / l
-                    - bend * bend * (0.105 * sin + 0.16 * x * cos);
-                if let Some(c) = self.sample(x, y) {
-                    if c[3] > 0 {
-                        plot(dx, dy, c);
-                    }
+                let col = (u * 112.) as u32;
+                let (bend, scale) = spine[col as usize];
+                let v = (side * (hx * y as f32 - hy * x as f32) - bend) / (h * scale) + 0.5;
+                if !(0.0..1.0).contains(&v) {
+                    continue;
                 }
-            }
-        }
-    }
-
-    fn sample(&self, x: f32, y: f32) -> Option<Color> {
-        let fan = matches!(self.id, 6..=8);
-        let root = if fan { 0.32 } else { 0.24 };
-        let l = self.length;
-        if x < root {
-            let t = 1. - x / root;
-            let spread = if self.flare {
-                0.245
-            } else if fan {
-                0.205
-            } else {
-                0.155
-            };
-            let width = 0.037 + spread * t * t.sqrt();
-            let ray = y / width;
-            let notch = if fan {
-                0.16 * ray * ray
-            } else {
-                0.42 * (1. - ray.abs())
-            };
-            let d = (width - y.abs()).min(x - root * notch);
-            if d * l < -0.5 {
-                return None;
-            }
-            let ribs = (ray * 28. + t * 2.).cos();
-            return Some(edge(tint(self.tail, 0.96 + 0.18 * ribs, 27. * t), d * l));
-        }
-        let u = (x - root) / (1. - root);
-        let depth = match self.id {
-            2 | 6 | 7 | 9 => 0.155,
-            5 | 12 => 0.085,
-            _ => 0.115,
-        };
-        // Taper from the shoulder into the narrow tail wrist.
-        let radius = depth * (4. * u * (1. - u)).sqrt() * (0.45 + u) + 0.037 * (1. - u).powi(3);
-        let d = (radius - y.abs()) * l;
-        if d < -0.5 {
-            let dorsal = y < 0.;
-            let start = if dorsal { 0.19 } else { 0.11 };
-            let t = (u - start) / if dorsal { 0.47 } else { 0.29 };
-            if !(0.0..=1.0).contains(&t) {
-                return None;
-            }
-            let height = if dorsal {
-                if self.id == 11 {
-                    0.17
-                } else {
-                    0.095
+                let mut c = img.get_pixel(col, (v * img.height() as f32) as u32).0;
+                let a = c[3] as u32;
+                if a < 4 {
+                    continue;
                 }
-            } else {
-                0.064
-            };
-            let fin = height * 6.75 * t * (1. - t) * (1. - t);
-            let rib = (t * 43. + y * 27.).cos();
-            return Some(edge(tint(self.tail, 0.82 + 0.2 * rib, 18.), d + fin * l));
-        }
-        let v = y / radius.max(0.001);
-        let r = (1. - v * v).max(0.).sqrt();
-        let mut pigment = self.body;
-        match self.id {
-            2 => {
-                let patch = (u * 21. + v * 1.7).sin() + (u * 9. - v * 4.).cos();
-                if patch > 0.55 {
-                    pigment = self.accent
-                } else if patch < -0.45 {
-                    pigment = [245, 233, 206, self.body[3]]
+                for channel in &mut c[..3] {
+                    *channel = ((*channel as u32 * 255 + a / 2) / a).min(255) as u8;
                 }
+                plot(x, y, c);
             }
-            3 | 9 if v.abs() < 0.17 || (v > 0.25 && u < 0.54) => pigment = self.accent,
-            4 | 5 | 10 if (u * 36. + v * 2.).sin() > 0.45 => pigment = self.accent,
-            _ if v < -0.76 => pigment = self.accent,
-            _ => {}
         }
-        let scales = if u < 0.72 {
-            (u * 94. + (v * 12.).sin()).cos() * (v * 12.).cos() * 0.075
-        } else {
-            0.
-        };
-        let shine = (1. - (v + 0.34).abs() * 4.).max(0.).powi(2);
-        let mut c = tint(
-            pigment,
-            0.38 + 0.58 * r - 0.13 * v + scales,
-            62. * shine + 48. * v.max(0.),
-        );
-        // Operculum, swept pectoral fin and mouth.
-        let gill = u - 0.72 - 0.075 * v * v;
-        if gill.abs() * l < 0.65 && v.abs() < 0.83 {
-            c = tint(c, 0.59, 0.)
-        }
-        let fin = ((u - 0.59) / 0.122).powi(2) + ((v - 0.37 + 2.6 * (u - 0.59)) / 0.23).powi(2);
-        if fin < 1. {
-            c = tint(self.accent, 0.64 + 0.18 * (fin * 14.).cos(), 34.);
-            c[3] = self.body[3]
-        }
-        if u > 0.928 && (y - 0.012 + (u - 0.94) * 0.18).abs() * l < 0.58 {
-            c = tint(c, 0.35, 0.)
-        }
-        let eye_radius = (0.037 * l).max(1.45);
-        let a = (u - 0.846) * (1. - root) * l / eye_radius;
-        let b = (y + depth * 0.23) * l / eye_radius;
-        let dist = a * a + b * b;
-        if dist < 1.4 {
-            c = if (a + 0.23).powi(2) + (b + 0.31).powi(2) < 0.09 {
-                [255, 255, 248, self.eye[3]]
-            } else if !(0.44..1.).contains(&dist) {
-                [10, 18, 25, self.eye[3]]
-            } else {
-                tint(self.eye, 0.65, 85.)
-            };
-        }
-        Some(edge(c, d))
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,10 +153,6 @@ mod tests {
                     length: 64.,
                     phase,
                     flare: false,
-                    body: [160, 120, 50, 255],
-                    accent: [30, 120, 180, 255],
-                    tail: [220, 100, 70, 152],
-                    eye: [255; 4],
                 };
                 let sign = if left { -1 } else { 1 };
                 let mut pixels = std::collections::BTreeMap::new();

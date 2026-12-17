@@ -3,7 +3,8 @@ title Configure Bilingual Settings UI
 start
 :Load or create default shared JSON config;
 :Show migration or backup notice if present;
-:Render live species preview and settings tabs;
+:Render stock portraits or custom glyphs in the close-up and live tank;
+:Show settings tabs;
 if (User switches EN or VI?) then (yes)
   :Change all visible labels immediately;
   :Keep selected language in editable config;

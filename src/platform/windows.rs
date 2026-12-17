@@ -842,11 +842,7 @@ impl WindowsOverlay {
         if let Some(id) = stock_id(species) {
             let portrait = Portrait {
                 id,
-                body: part_color(species, b'B'),
-                accent: part_color(species, b'A'),
-                tail: part_color(species, b'T'),
-                eye: part_color(species, b'E'),
-                length: 68.0 * species.visual_scale.clamp(0.5, 2.0),
+                length: 92.0 * species.visual_scale.clamp(0.5, 2.0),
                 phase: fish.visual_phase * 9.0,
                 flare: fish.flare_timer > 0.0,
             };

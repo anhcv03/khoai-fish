@@ -149,5 +149,4 @@ mod tests {
     }
 }
 
-#[cfg(any(windows, test))]
 pub mod natural;
