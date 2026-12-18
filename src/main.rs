@@ -441,14 +441,14 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
     if !desktop.is_dir() {
         return Err("desktop_path must be a directory".into());
     }
-    let mut overlay = WindowsOverlay::new()?;
+    let mut overlay = WindowsOverlay::new(&app_config.monitors)?;
     overlay.set_debug_windows(debug_windows);
     overlay.set_allowed_app_classes(&app_config.allowed_app_classes);
     overlay.set_paused(app_config.paused);
     let (runtime, species, counts) = app_config.runtime();
     let mut world =
         World::new_with_counts(runtime, species, &counts, desktop.clone(), overlay.bounds())?;
-    world.set_desktop_work_rect(overlay.desktop_work_rect());
+
     world.fish_over_windows = app_config.fish_over_windows;
     world.enable_feeding = app_config.enable_feeding;
     world.enable_bubbles = app_config.enable_bubbles;
@@ -475,6 +475,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
     }
     let state_path = daemon::state_path()?;
     world.restore_state(&state_path)?;
+    world.set_desktop_areas(overlay.work_areas());
     overlay.install_shutdown_state(state_path.clone(), world.state_bytes()?);
     let mut watcher = WindowsWatcher::new(&desktop)?;
     let (config_tx, config_rx) = mpsc::channel();
@@ -585,8 +586,12 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
                 Err(error) => eprintln!("khoai-fish: pause failed: {error}"),
             }
         }
-        world.set_desktop_work_rect(overlay.desktop_work_rect());
-        if app_config.paused {
+        if overlay.refresh_displays(&app_config.monitors)? {
+            last_windows = start - Duration::from_secs(1);
+            last_icons = start - Duration::from_secs(10);
+        }
+        world.set_desktop_areas(overlay.work_areas());
+        if app_config.paused || overlay.work_areas().is_empty() {
             if last_state_save.elapsed() >= Duration::from_secs(15) {
                 world.save_state_if_changed(&state_path)?;
                 last_state_save = Instant::now();

@@ -359,21 +359,73 @@ fn monitor_swim_rect(monitor: Rect, work: Rect) -> Rect {
     crate::core::world::intersection(monitor, work).unwrap_or(monitor)
 }
 
-fn primary_monitor_rects() -> Result<(Rect, Rect)> {
-    unsafe {
-        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        if monitor.is_null() {
-            return Err(last_error());
-        }
-        let mut info: MONITORINFO = zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(monitor, &mut info) == 0 {
-            return Err(last_error());
-        }
-        let bounds = rect_from_win32(info.rcMonitor).ok_or("Invalid monitor dimensions")?;
-        let work = rect_from_win32(info.rcWork).unwrap_or(bounds);
-        Ok((bounds, monitor_swim_rect(bounds, work)))
+pub struct Monitor {
+    pub id: String,
+    pub name: String,
+    pub primary: bool,
+    pub bounds: Rect,
+    pub work: Rect,
+}
+
+unsafe extern "system" fn collect_monitor(
+    handle: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    data: isize,
+) -> i32 {
+    let mut info: MONITORINFOEXW = zeroed();
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(handle, &mut info.monitorInfo) == 0 {
+        return 1;
     }
+    let Some(bounds) = rect_from_win32(info.monitorInfo.rcMonitor) else {
+        return 1;
+    };
+    let work = rect_from_win32(info.monitorInfo.rcWork).unwrap_or(bounds);
+    let decode = |v: &[u16]| {
+        String::from_utf16_lossy(&v[..v.iter().position(|&c| c == 0).unwrap_or(v.len())])
+    };
+    let name = decode(&info.szDevice);
+    let mut device: DISPLAY_DEVICEW = zeroed();
+    device.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+    EnumDisplayDevicesW(
+        info.szDevice.as_ptr(),
+        0,
+        &mut device,
+        EDD_GET_DEVICE_INTERFACE_NAME,
+    );
+    let id = decode(&device.DeviceID);
+    let monitors = &mut *(data as *mut Vec<Monitor>);
+    monitors.push(Monitor {
+        id: if id.is_empty() { name.clone() } else { id },
+        name: name.trim_start_matches(r"\\.\").to_owned(),
+        primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+        bounds,
+        work: monitor_swim_rect(bounds, work),
+    });
+    1
+}
+
+pub fn monitors() -> Vec<Monitor> {
+    let mut items: Vec<Monitor> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            null_mut(),
+            null(),
+            Some(collect_monitor),
+            &mut items as *mut _ as isize,
+        );
+    }
+    items.sort_by_key(|m| (!m.primary, m.bounds.x, m.bounds.y));
+    items
+}
+
+fn selected_areas(selection: &[String]) -> Vec<Rect> {
+    monitors()
+        .into_iter()
+        .filter(|m| selection.is_empty() || selection.contains(&m.id))
+        .map(|m| m.work)
+        .collect()
 }
 
 unsafe extern "system" fn window_proc(
@@ -527,7 +579,9 @@ impl Drop for Dib {
 pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
-    swim_bounds: Rect,
+    work_areas: Vec<Rect>,
+    monitor_selection: Vec<String>,
+    monitor_scan: Instant,
     frame: Dib,
     mask: Dib,
     fonts: HashMap<i32, HGDIOBJ>,
@@ -547,9 +601,15 @@ pub struct WindowsOverlay {
 }
 
 impl WindowsOverlay {
-    pub fn new() -> Result<Self> {
+    pub fn new(selection: &[String]) -> Result<Self> {
         unsafe {
-            let (bounds, swim_bounds) = primary_monitor_rects()?;
+            let work_areas = selected_areas(selection);
+            let bounds = crate::core::displays::envelope(&work_areas).unwrap_or(Rect {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+            });
             let frame = Dib::new(bounds.w, bounds.h)?;
             let mask = Dib::new(MASK_SIZE, MASK_SIZE)?;
             let name = wide(OVERLAY_CLASS);
@@ -602,7 +662,9 @@ impl WindowsOverlay {
             Ok(Self {
                 hwnd,
                 bounds,
-                swim_bounds,
+                work_areas,
+                monitor_selection: selection.to_vec(),
+                monitor_scan: Instant::now(),
                 frame,
                 mask,
                 fonts: HashMap::new(),
@@ -650,9 +712,16 @@ impl WindowsOverlay {
         if self.paused != paused {
             self.paused = paused;
             unsafe {
-                ShowWindow(self.hwnd, if paused { SW_HIDE } else { SW_SHOWNOACTIVATE });
+                ShowWindow(
+                    self.hwnd,
+                    if paused || self.work_areas.is_empty() {
+                        SW_HIDE
+                    } else {
+                        SW_SHOWNOACTIVATE
+                    },
+                );
             }
-            self.shown = !paused;
+            self.shown = !paused && !self.work_areas.is_empty();
         }
     }
 
@@ -668,8 +737,32 @@ impl WindowsOverlay {
         &self.stacking
     }
 
-    pub fn desktop_work_rect(&self) -> Rect {
-        self.swim_bounds
+    pub fn work_areas(&self) -> &[Rect] {
+        &self.work_areas
+    }
+
+    pub fn refresh_displays(&mut self, selection: &[String]) -> Result<bool> {
+        if self.monitor_selection == selection && self.monitor_scan.elapsed().as_millis() < 750 {
+            return Ok(false);
+        }
+        self.monitor_scan = Instant::now();
+        self.monitor_selection = selection.to_vec();
+        let areas = selected_areas(selection);
+        if areas == self.work_areas {
+            return Ok(false);
+        }
+        unsafe {
+            ShowWindow(self.hwnd, SW_HIDE);
+        }
+        self.shown = false;
+        if let Some(bounds) = crate::core::displays::envelope(&areas) {
+            if bounds != self.bounds {
+                self.frame = Dib::new(bounds.w, bounds.h)?;
+                self.bounds = bounds;
+            }
+        }
+        self.work_areas = areas;
+        Ok(true)
     }
 
     pub fn set_debug_windows(&mut self, enabled: bool) {
@@ -739,7 +832,9 @@ impl WindowsOverlay {
             || y < self.bounds.y
             || x >= self.bounds.x + self.bounds.w
             || y >= self.bounds.y + self.bounds.h
-            || !clip.iter().any(|rect| rect.contains(x as f32, y as f32))
+            || !clip
+                .iter()
+                .any(|&rect| crate::core::displays::contains(rect, x as f32, y as f32))
         {
             return;
         }
@@ -854,7 +949,11 @@ impl WindowsOverlay {
             return Ok(());
         }
         let (x, y) = if fish.depth == 0 {
-            crate::core::physics::display_center(fish, species, world.desktop_swim_rect())
+            crate::core::physics::display_center(
+                fish,
+                species,
+                world.desktop_area_for(fish, species),
+            )
         } else {
             (fish.screen_x, fish.screen_y)
         };
@@ -973,7 +1072,8 @@ fn part_color(species: &Species, role: u8) -> [u8; 4] {
 
 impl OverlayRenderer for WindowsOverlay {
     fn bounds(&self) -> Rect {
-        self.bounds
+        // Explorer icon offsets are relative to the entire virtual desktop.
+        virtual_bounds()
     }
 
     fn input(&mut self) -> Result<Input> {
@@ -1030,16 +1130,6 @@ impl OverlayRenderer for WindowsOverlay {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let (bounds, swim_bounds) = primary_monitor_rects()?;
-            if bounds != self.bounds {
-                let frame = Dib::new(bounds.w, bounds.h)?;
-                if MoveWindow(self.hwnd, bounds.x, bounds.y, bounds.w, bounds.h, 0) == 0 {
-                    return Err(last_error());
-                }
-                self.frame = frame;
-                self.bounds = bounds;
-            }
-            self.swim_bounds = swim_bounds;
             let mut point = POINT { x: 0, y: 0 };
             if GetCursorPos(&mut point) == 0 {
                 return Err(last_error());
@@ -1462,7 +1552,7 @@ impl WindowTracker for WindowsOverlay {
         // EnumWindows is front to back. Wallpaper hosts and shell helpers behind
         // the icon view cannot cover it, regardless of their reported rectangle.
         let mut windows = top_level_windows();
-        let mut probes = None;
+        let mut probes = vec![None; self.work_areas.len()];
         if let Some(index) = windows.iter().position(|&hwnd| desktop_host(hwnd)) {
             windows.truncate(index + 1);
         }
@@ -1481,13 +1571,20 @@ impl WindowTracker for WindowsOverlay {
             let is_desktop = shell_surface(&class);
             if !is_desktop
                 && (transparent_helper(hwnd, &class)
-                    || (bounds.w >= self.swim_bounds.w
-                        && bounds.h >= self.swim_bounds.h
-                        && spans_exposed_wallpaper(
-                            bounds,
-                            self.swim_bounds,
-                            probes.get_or_insert_with(|| wallpaper_probes(self.swim_bounds)),
-                        )))
+                    || self
+                        .work_areas
+                        .iter()
+                        .zip(&mut probes)
+                        .any(|(&area, cache)| {
+                            bounds.w >= area.w
+                                && bounds.h >= area.h
+                                && bounds.overlaps(&area)
+                                && spans_exposed_wallpaper(
+                                    bounds,
+                                    area,
+                                    cache.get_or_insert_with(|| wallpaper_probes(area)),
+                                )
+                        }))
             {
                 continue;
             }
@@ -1541,6 +1638,18 @@ impl WindowTracker for WindowsOverlay {
                 });
             }
         }
+        pools.retain_mut(|pool| {
+            let Some(visible) = self
+                .work_areas
+                .iter()
+                .filter_map(|&a| crate::core::world::intersection(a, pool.bounds))
+                .max_by_key(|r| i64::from(r.w) * i64::from(r.h))
+            else {
+                return false;
+            };
+            pool.bounds = visible;
+            true
+        });
         self.stacking = stacking;
         Ok(pools)
     }

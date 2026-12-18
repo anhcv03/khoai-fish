@@ -8,6 +8,7 @@ if (Platform is Linux X11?) then (yes)
   :Require SHAPE and create click-through overlay;
 else (Windows)
   :Enable per-monitor DPI awareness;
+  :Enumerate displays and select saved monitor work areas;
   :Create layered, transparent, nonactivating overlay;
   :Register tray icon for settings, pause, resume and exit;
 endif
@@ -18,7 +19,7 @@ repeat
     :Validate and hot-reload settings;
     :Rebuild species world when species changed;
   endif
-  :Scan windows, pools, stacking, and work area when due;
+  :Refresh selected monitors, windows, pools and stacking when due;
   :Merge Z-order with Desktop and compute visible regions;
   :Record visits and process folder changes;
   :Advance world in substeps of at most 0.1 second;

@@ -177,6 +177,9 @@ pub struct AppConfig {
     pub paused: bool,
     #[serde(default = "default_true")]
     pub fish_over_windows: bool,
+    /// Empty selects every connected Windows display.
+    #[serde(default)]
+    pub monitors: Vec<String>,
     pub species: Vec<SpeciesConfig>,
     pub allowed_app_classes: Vec<AllowedAppClass>,
     pub priority_folders: Vec<PathBuf>,
@@ -213,6 +216,7 @@ impl Default for AppConfig {
             enable_resize_ejection: true,
             paused: false,
             fish_over_windows: true,
+            monitors: Vec::new(),
             species,
             allowed_app_classes: Vec::new(),
             priority_folders: Vec::new(),
@@ -716,6 +720,17 @@ mod tests {
                 .unwrap()
                 .fish_over_windows
         );
+    }
+
+    #[test]
+    fn monitor_selection_round_trips_and_old_configs_use_all() {
+        let mut old = serde_json::to_value(AppConfig::default()).unwrap();
+        old.as_object_mut().unwrap().remove("monitors");
+        let (mut cfg, _) = AppConfig::migrate(old).unwrap();
+        assert!(cfg.monitors.is_empty());
+        cfg.monitors = vec!["display-A".into(), "offline-B".into()];
+        let (saved, _) = AppConfig::migrate(serde_json::to_value(&cfg).unwrap()).unwrap();
+        assert_eq!(saved.monitors, cfg.monitors);
     }
 
     #[test]

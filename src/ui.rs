@@ -95,6 +95,14 @@ enum Key {
     Running,
     Stopped,
     FishOverWindows,
+    #[cfg(windows)]
+    AllMonitors,
+    #[cfg(windows)]
+    PrimaryDisplay,
+    #[cfg(windows)]
+    WaitingDisplay,
+    #[cfg(windows)]
+    OfflineDisplay,
     StartAquarium,
     StopAquarium,
     SaveConfig,
@@ -209,6 +217,14 @@ const TEXT: &[(&str, &str)] = &[
     ("Running", "Đang chạy"),
     ("Stopped", "Đã dừng"),
     ("Show desktop fish over windows", "Hiện cá trên cửa sổ ứng dụng"),
+    #[cfg(windows)]
+    ("All monitors", "Tất cả màn hình"),
+    #[cfg(windows)]
+    ("Primary", "Màn hình chính"),
+    #[cfg(windows)]
+    ("Waiting for a selected monitor to reconnect", "Đang chờ màn hình đã chọn kết nối lại"),
+    #[cfg(windows)]
+    ("Disconnected monitors selected", "Số màn hình đã chọn đang ngắt kết nối"),
     ("Start Aquarium", "Khởi chạy bể cá"),
     ("Stop Aquarium", "Dừng bể cá"),
     ("Save Config", "Lưu cấu hình"),
@@ -868,6 +884,8 @@ fn add_stock(tank: &mut Vec<config::SpeciesConfig>, stock: &Species) -> usize {
 }
 
 struct FishUi {
+    #[cfg(windows)]
+    displays: (Instant, Vec<khoai_fish::platform::windows::Monitor>),
     config: AppConfig,
     sandbox: AquariumSandbox,
     path: PathBuf,
@@ -909,6 +927,8 @@ impl FishUi {
         };
         Ok(Self {
             config,
+            #[cfg(windows)]
+            displays: (Instant::now(), khoai_fish::platform::windows::monitors()),
             sandbox: AquariumSandbox::new(),
             path,
             tab: 0,
@@ -1421,6 +1441,66 @@ impl FishUi {
         });
     }
 
+    #[cfg(windows)]
+    fn display_picker(&mut self, ui: &mut egui::Ui) {
+        let t = I18n(&self.config.language);
+        if self.displays.0.elapsed() >= Duration::from_millis(750) {
+            self.displays = (Instant::now(), khoai_fish::platform::windows::monitors());
+        }
+        let screens = &self.displays.1;
+        let ids = &mut self.config.monitors;
+        let mut all = ids.is_empty();
+        ui.separator();
+        if ui.checkbox(&mut all, t.tr(Key::AllMonitors)).changed() {
+            ids.clear();
+            if !all {
+                if let Some(first) = screens.first() {
+                    ids.push(first.id.clone());
+                }
+            }
+        }
+        ui.indent("display_selection", |ui| {
+            for screen in screens {
+                let mut checked = ids.is_empty() || ids.contains(&screen.id);
+                let r = screen.bounds;
+                let primary = if screen.primary {
+                    t.tr(Key::PrimaryDisplay)
+                } else {
+                    ""
+                };
+                let label = format!("{}   {} × {}   {}", screen.name, r.w, r.h, primary);
+                let can_change = !checked
+                    || screens.iter().any(|other| {
+                        other.id != screen.id && (ids.is_empty() || ids.contains(&other.id))
+                    });
+                if ui
+                    .add_enabled(can_change, egui::Checkbox::new(&mut checked, label))
+                    .changed()
+                {
+                    if ids.is_empty() {
+                        ids.extend(screens.iter().map(|m| m.id.clone()));
+                    }
+                    if checked {
+                        ids.push(screen.id.clone());
+                    } else {
+                        ids.retain(|id| *id != screen.id);
+                    }
+                }
+            }
+            let offline = ids
+                .iter()
+                .filter(|id| !screens.iter().any(|s| s.id == **id))
+                .count();
+            if offline > 0 {
+                ui.weak(format!("{} · {}", t.tr(Key::OfflineDisplay), offline));
+                if ids.len() == offline {
+                    ui.label(t.tr(Key::WaitingDisplay));
+                }
+            }
+        });
+        ui.separator();
+    }
+
     fn system(&mut self, ui: &mut egui::Ui) {
         ui.ctx().request_repaint_after(Duration::from_millis(500));
         let language = self.config.language.clone();
@@ -1436,6 +1516,8 @@ impl FishUi {
                 t.tr(Key::FishOverWindows),
             );
         }
+        #[cfg(windows)]
+        self.display_picker(ui);
         let running = daemon::running_pid();
         let paused = config::load_or_create(&self.path).map(|config| config.paused);
         let is_running = matches!(running.as_ref(), Ok(Some(_)));

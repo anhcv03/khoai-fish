@@ -73,6 +73,7 @@ package "Core domain" {
 package "Rules and persistence" {
   class "AppConfig" as AppConfig {
     language: String
+    monitors: Vec<String>
     species: Vec<SpeciesConfig>
     migrate()
     validate()

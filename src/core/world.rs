@@ -724,6 +724,7 @@ pub struct World {
     pub fish_over_windows: bool,
     desktop_unseen_duration: f32,
     desktop_work_rect: Rect,
+    desktop_areas: Vec<Rect>,
     saved_containers: Vec<PathBuf>,
     saved_fish_state: Vec<(f32, f32, Growth, f32)>,
 }
@@ -914,6 +915,7 @@ impl World {
             fish_over_windows: false,
             desktop_unseen_duration: 0.,
             desktop_work_rect: bounds,
+            desktop_areas: vec![bounds],
             saved_containers: Vec::new(),
             saved_fish_state: Vec::new(),
         })
@@ -1137,11 +1139,64 @@ impl World {
             return;
         }
         self.desktop_work_rect = next;
+        self.desktop_areas = vec![next];
         let swim = next;
         for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
             physics::contain(fish, swim);
         }
         self.rebuild_visibility();
+    }
+
+    pub fn set_desktop_areas(&mut self, areas: &[Rect]) {
+        if areas.is_empty() || self.desktop_areas == areas {
+            return;
+        }
+        let mut rng = rand::thread_rng();
+        let mut occupied = vec![false; areas.len()];
+        for f in self.fish.iter().filter(|f| f.depth == 0) {
+            if let Some(index) = areas
+                .iter()
+                .position(|&r| covers(r, f.screen_x, f.screen_y))
+            {
+                occupied[index] = true;
+            }
+        }
+        // Spread the existing population when an empty display joins. Never
+        // create extra fish or reset growth on a topology change.
+        let spread = areas.len() > 1 && occupied.contains(&false);
+        for (i, f) in self.fish.iter_mut().filter(|f| f.depth == 0).enumerate() {
+            let r = areas[i % areas.len()];
+            if (spread && !covers(r, f.screen_x, f.screen_y))
+                || !areas.iter().any(|&r| covers(r, f.screen_x, f.screen_y))
+            {
+                (f.screen_x, f.screen_y) = random_point_in_rect(r, 80, &mut rng);
+                f.target_food_id = None;
+                f.habitat_goal = HabitatGoal::Stay;
+            }
+        }
+        self.desktop_areas = areas.to_vec();
+        self.desktop_work_rect = super::displays::envelope(areas).unwrap();
+        self.food
+            .retain(|p| p.owner_window_id.is_some() || areas.iter().any(|&r| covers(r, p.x, p.y)));
+        self.rebuild_visibility();
+    }
+
+    fn swimmer_area(areas: &[Rect], f: &Fish, s: &Species) -> Rect {
+        if areas.len() == 1 {
+            return areas[0];
+        }
+        let pad = 80. * s.visual_scale.clamp(0.5, 2.) * f.growth.factor();
+        super::displays::corridor(
+            areas,
+            f.screen_x,
+            f.screen_y,
+            pad,
+            super::sprite::natural::floor_size(s).is_some(),
+        )
+    }
+
+    pub fn desktop_area_for(&self, f: &Fish, s: &Species) -> Rect {
+        Self::swimmer_area(&self.desktop_areas, f, s)
     }
 
     pub fn desktop_swim_rect(&self) -> Rect {
@@ -1625,7 +1680,11 @@ impl World {
             let above = if pool.window_id == 0 {
                 // Multiple desktop surfaces can cover separate monitors.
                 for desktop in stack.iter().filter(|w| w.is_desktop) {
-                    if let Some(r) = intersection(self.desktop_work_rect, desktop.bounds) {
+                    for r in self
+                        .desktop_areas
+                        .iter()
+                        .filter_map(|&a| intersection(a, desktop.bounds))
+                    {
                         let mut addition = vec![r];
                         for &old in &regions {
                             addition = subtract(addition, old);
@@ -1634,7 +1693,7 @@ impl World {
                     }
                 }
                 if !stack.iter().any(|w| w.is_desktop) {
-                    regions.push(self.desktop_work_rect);
+                    regions.extend_from_slice(&self.desktop_areas);
                 }
                 stack
             } else {
@@ -1694,7 +1753,7 @@ impl World {
             {
                 // Feeding and desktop interactions still use the uncovered regions.
                 if self.fish_over_windows {
-                    std::slice::from_ref(&self.desktop_work_rect)
+                    &self.desktop_areas
                 } else {
                     self.visible_regions(0)
                 }
@@ -1811,7 +1870,6 @@ impl World {
             None => false,
         };
         // Overlay fish also react above apps. Feeding still requires background.
-        let desktop = self.desktop_swim_rect();
         for i in 0..self.fish.len() {
             let f = &self.fish[i];
             if !(f.depth == 0 && self.fish_over_windows
@@ -1826,14 +1884,15 @@ impl World {
             {
                 continue;
             }
+            let Some(s) = self.species.iter().find(|s| s.id == f.species_id) else {
+                continue;
+            };
             let bounds = if f.depth == 0 {
-                desktop
+                self.desktop_area_for(f, s)
             } else {
                 fish_bounds(f, &self.pools, &self.offscreen)
             };
-            if let Some(s) = self.species.iter().find(|s| s.id == f.species_id) {
-                physics::startle(&mut self.fish[i], s, bounds, x, y);
-            }
+            physics::startle(&mut self.fish[i], s, bounds, x, y);
         }
         if !eligible || !self.enable_feeding {
             self.reset_feeding_mode();
@@ -1897,7 +1956,7 @@ impl World {
 
     fn advance_food(&mut self, dt: f32) {
         let pools = &self.pools;
-        let desktop_swim_rect = self.desktop_swim_rect();
+        let areas = &self.desktop_areas;
         self.food.retain_mut(|food| {
             physics::update_food(food, dt);
             if food.age >= physics::FOOD_LIFETIME {
@@ -1905,7 +1964,7 @@ impl World {
             }
             let Some(bounds) = physics::food_bounds(food, pools).map(|bounds| {
                 if food.owner_window_id.is_none() {
-                    desktop_swim_rect
+                    super::displays::corridor(areas, food.x, food.y, 3., false)
                 } else {
                     bounds
                 }
@@ -2082,8 +2141,12 @@ impl World {
             self.desktop_unseen_duration = 0.;
             if desktop_was_asleep {
                 for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
-                    (fish.screen_x, fish.screen_y) =
-                        random_desktop_point(&[], desktop_swim_rect, desktop_portals, rng);
+                    (fish.screen_x, fish.screen_y) = random_desktop_point(
+                        &self.desktop_areas,
+                        desktop_swim_rect,
+                        desktop_portals,
+                        rng,
+                    );
                     let speed = self
                         .species
                         .iter()
@@ -2281,8 +2344,12 @@ impl World {
             if target == root {
                 fish.dormant = self.desktop_unseen_duration >= OFFSCREEN_TIMEOUT;
                 if !fish.dormant {
-                    (fish.screen_x, fish.screen_y) =
-                        random_desktop_point(&[], desktop_swim_rect, desktop_portals, rng);
+                    (fish.screen_x, fish.screen_y) = random_desktop_point(
+                        &self.desktop_areas,
+                        desktop_swim_rect,
+                        desktop_portals,
+                        rng,
+                    );
                 }
             } else if let Some(pool) = visible_pools.get(&target) {
                 (fish.screen_x, fish.screen_y) = random_point_in_rect(pool.bounds, 12, rng);
@@ -2458,7 +2525,8 @@ impl World {
                             // An automatic dive into a closed edge icon looks like
                             // disappearing through the wall. Keep explicit trips.
                             let (x, y) = portal.bounds.center();
-                            let r = desktop_swim_rect;
+                            let r =
+                                super::displays::corridor(&self.desktop_areas, x, y, 64., false);
                             if x - r.x as f32 <= 64.
                                 || (r.x + r.w) as f32 - x <= 64.
                                 || y - r.y as f32 <= 64.
@@ -2555,7 +2623,7 @@ impl World {
                 continue;
             }
             let tank_bounds = if f.depth == 0 {
-                desktop_swim_rect
+                Self::swimmer_area(&self.desktop_areas, f, s)
             } else {
                 fish_bounds(f, &self.pools, &self.offscreen)
             };
@@ -2664,7 +2732,7 @@ impl World {
             let connected = physics::connected_windows(f.owner_window_id, &self.pools);
             let focused_cursor = match self.active_interaction_target {
                 Some(InteractionTarget::Desktop) if f.depth == 0 && f.owner_window_id == 0 => {
-                    Some(cursor)
+                    tank_bounds.contains(cursor.0, cursor.1).then_some(cursor)
                 }
                 Some(InteractionTarget::FocusedWindow(id)) if f.owner_window_id == id => {
                     Some(cursor)
@@ -2705,7 +2773,7 @@ impl World {
             }
             if f.startle_remaining > 0. {
                 if f.depth == 0 {
-                    physics::contain_swimmer(f, s, desktop_swim_rect);
+                    physics::contain_swimmer(f, s, Self::swimmer_area(&self.desktop_areas, f, s));
                 } else {
                     physics::contain(f, tank_bounds);
                 }
@@ -2743,7 +2811,7 @@ impl World {
                 continue;
             }
             if f.depth == 0 {
-                physics::contain_swimmer(f, s, desktop_swim_rect);
+                physics::contain_swimmer(f, s, Self::swimmer_area(&self.desktop_areas, f, s));
             } else {
                 physics::reflect_if_inside(f, tank_bounds, previous);
                 let screen = self.pools[0].bounds;
@@ -3110,6 +3178,61 @@ mod tests {
         assert!(w.fish.iter().any(|fish| fish.screen_y < 200.));
         assert!(w.fish.iter().any(|fish| fish.screen_y > 450.));
     }
+    #[test]
+    fn selected_monitors_clip_clicks_and_preserve_residents_on_disconnect() {
+        let mut w = world();
+        let left = Rect {
+            x: -1200,
+            y: 100,
+            w: 1000,
+            h: 600,
+        };
+        let right = w.pools[0].bounds;
+        w.sync_pools(
+            vec![],
+            super::super::displays::envelope(&[left, right]).unwrap(),
+        );
+        w.fish[0].hunger = 12.;
+        w.fish[0].growth.eat();
+        let count = w.fish.len();
+        w.set_desktop_areas(&[left, right]);
+        assert!(w.fish.iter().any(|f| covers(left, f.screen_x, f.screen_y)));
+        assert!(w.fish.iter().any(|f| covers(right, f.screen_x, f.screen_y)));
+        w.fish_over_windows = true;
+        assert_eq!(w.fish_visible_regions(&w.fish[0]), &[left, right]);
+        w.feed(-100., 300.);
+        w.feed(-600., 40.);
+        assert!(w.food.is_empty());
+        w.feed(-600., 300.);
+        assert_eq!(w.food.len(), 1);
+        w.set_desktop_areas(&[right]);
+        assert!(w.food.is_empty());
+        assert_eq!(w.fish.len(), count);
+        assert_eq!(w.fish[0].hunger, 12.);
+        assert_ne!(w.fish[0].growth, Growth::default());
+        assert!(w.fish.iter().all(|f| covers(right, f.screen_x, f.screen_y)));
+        w.feed(-600., 300.);
+        assert!(w.food.is_empty());
+    }
+
+    #[test]
+    fn desktop_swimmer_crosses_a_shared_monitor_edge() {
+        let mut w = world();
+        w.fish.truncate(1);
+        let left = Rect {
+            x: -1000,
+            ..w.pools[0].bounds
+        };
+        let right = w.pools[0].bounds;
+        w.set_desktop_areas(&[left, right]);
+        let f = &mut w.fish[0];
+        f.species_id = 1;
+        (f.screen_x, f.screen_y) = (-1., 300.);
+        (f.vx, f.vy) = (50., 0.);
+        w.step(0.1, 12, (-5000., -5000.));
+        assert!(w.fish[0].screen_x > 0. && w.fish[0].vx > 0.);
+    }
+
     #[test]
     fn desktop_swim_reaches_top_and_sides_but_stops_at_taskbar() {
         let mut w = quiet_world();

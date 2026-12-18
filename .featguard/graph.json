@@ -6,7 +6,8 @@
       "name": "Aquarium World and Migration",
       "description": "Owns fish populations, visible pools, Z-order clipping regions, folder portals, Bayesian destination choices, food bursts, and persisted residence state.",
       "files": [
-        "src/core/world.rs"
+        "src/core/world.rs",
+        "src/core/displays.rs"
       ],
       "dependsOn": [
         "domain-types",
@@ -300,7 +301,7 @@
       ],
       "invariants": [
         "The layered overlay is topmost, transparent, a tool window, and nonactivating; WM_NCHITTEST returns HTTRANSPARENT.",
-        "Overlay geometry follows the primary monitor rcMonitor, while the Desktop swim floor ends at rcWork.bottom and retains monitor top and full width.",
+        "Windows desktop geometry follows selected monitor work areas with shared edges and excludes gaps.",
         "Per-monitor DPI awareness and alpha compositing keep the overlay click-through. Desktop fish draw over apps by default, with optional desktop-only clipping.",
         "Exclude the overlay itself, invisible, cloaked, and minimized windows from tracked pools; only Explorer folders or explicitly allowed app classes become pools.",
         "Windows session-end and close messages flush the prepared world state, and Desktop inventory is capped at 10,000 nodes."

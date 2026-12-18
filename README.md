@@ -31,7 +31,7 @@
 
 | Area | What it does |
 | --- | --- |
-| Desktop aquarium | The transparent overlay spans the primary monitor. Windows fish stay inside the work area and Linux fish swim above the bottom dock. |
+| Desktop aquarium | Windows fish stay inside the selected monitors’ work areas and Linux fish swim above the bottom dock. |
 | Feeding | Click to release radial food bursts; fish detect nearby pellets and pursue them with accelerating, curved motion. |
 | Folder and app migration | Fish move among the Desktop, folders, and allowed app windows using a normalized posterior model and species active hours. |
 | Species | Ships 24 species with five archetypes, local-hour schedules, Unicode sprites, directional heads, and per-part RGBA colors. |
@@ -76,6 +76,10 @@ In the settings UI, **Check for updates** shows the latest release and enables *
 ### Windows
 
 Run `khoai-fish-setup.exe` to install both binaries under `%LOCALAPPDATA%\khoai-fish` without an administrator prompt. Setup creates Start Menu and Desktop shortcuts and launches the aquarium and settings UI. On a fresh install you can opt into automatic startup at sign-in. To change it later, open **System & Updates**, toggle **Start aquarium with Windows**, and click **Save Config**. This updates the current user's Windows Run entry and removes older Startup scripts without resetting your aquarium.
+
+**Choosing monitors on Windows.** Open **System & Updates** and choose **All monitors** (the default) or check individual displays by name and resolution. Click **Save Config** to apply changes without resetting the population. The primary display is labeled. With All monitors enabled, newly connected displays join automatically.
+
+Fish can cross touching work areas where there is room for their bodies. Gaps, excluded displays, and taskbars block movement. Food stays on selected displays. An application tank spanning monitors uses its largest intersection with a selected work area. Disconnecting a display moves desktop fish to the remaining selected displays. If none are available, the aquarium waits until one reconnects or you change the selection. The Windows overlay supports a bounding rectangle of up to 64 million pixels including gaps.
 
 Left-click the Windows tray icon to open settings. Right-click for **Settings**, **Pause** or **Resume**, and **Exit**. Exit saves the aquarium and stops it for this session. The icon stays available while paused.
 
@@ -204,7 +208,7 @@ cargo test platform::linux::tests -- --ignored --test-threads=1
 | `src/ui.rs` | `eframe`/`egui` GUI with `rfd` folder selection. |
 | `src/main.rs` | GUI/daemon dispatch, platform event loops, file watching, config reload, simulation steps, and state saves. |
 
-The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork` for all four swim boundaries, Per-Monitor DPI awareness, and transparent hit testing. On Windows, desktop fish swim over application windows by default. Clear **Show desktop fish over windows** in **System & Updates** and save to restrict them to exposed desktop areas. Feeding still requires exposed background. Linux keeps desktop clipping.
+The overlay spans the full screen on X11 and the selected work areas on Windows. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses each monitor’s `rcWork` for swim boundaries, per-monitor DPI awareness, and transparent hit testing. On Windows, desktop fish swim over application windows by default. Clear **Show desktop fish over windows** in **System & Updates** and save to restrict them to exposed desktop areas. Feeding still requires exposed background. Linux keeps desktop clipping.
 
 Linux XRender caches glyph masks and repaints dirty sprite rectangles. Servers without an ARGB visual use a one-bit XShape fallback.
 

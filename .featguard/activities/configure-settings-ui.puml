@@ -13,7 +13,7 @@ endif
 if (Reef fish selected?) then (yes)
   :Select existing species or append missing reef entries within capacity;
 endif
-:Edit species, active hours, app pools, folders, effects, or autostart;
+:Edit species, active hours, app pools, folders, effects, Windows monitor selection, or autostart;
 if (Save Config?) then (yes)
   :Validate config and write atomically;
   :Synchronize Windows sign-in startup for the current user;

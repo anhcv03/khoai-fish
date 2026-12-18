@@ -491,6 +491,7 @@ fn end_hunt(f: &mut Fish) {
 // alarm, but only a predator can initiate a chase.
 fn social_velocity(
     f: &mut Fish,
+    bounds: Rect,
     s: &Species,
     neighbors: &Neighbors<'_>,
     speed: f32,
@@ -498,6 +499,7 @@ fn social_velocity(
 ) -> Option<(f32, f32)> {
     let local = |p: &Fish| {
         !p.dormant
+            && (f.depth > 0 || bounds.contains(p.screen_x, p.screen_y))
             && p.id != f.id
             && p.owner_window_id == f.owner_window_id
             && p.current_container == f.current_container
@@ -728,6 +730,9 @@ pub fn steer(
                     if !edible(species, food) || !can_access_food(f, food, neighbors.tanks) {
                         return None;
                     }
+                    if f.depth == 0 && !bounds.contains(food.x, food.y) {
+                        return None;
+                    }
                     let bounds = food_bounds(food, neighbors.pools)?;
                     let distance = if let Some(body) = floor {
                         let (x, y) = floor_distance(f, food, body);
@@ -763,7 +768,7 @@ pub fn steer(
     let social =
         if f.state == FishState::SwimIdle && floor.is_none() && f.habitat_goal == HabitatGoal::Stay
         {
-            social_velocity(f, species, neighbors, speed, dt)
+            social_velocity(f, bounds, species, neighbors, speed, dt)
         } else {
             end_hunt(f);
             None
@@ -1315,7 +1320,20 @@ mod tests {
                 tanks: &[0],
                 pools: &[],
             };
-            social_velocity(&mut f, s, &n, 30., 0.05).is_some()
+            social_velocity(
+                &mut f,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1000,
+                    h: 700,
+                },
+                s,
+                &n,
+                30.,
+                0.05,
+            )
+            .is_some()
         };
         for s in &species {
             let mut big = s.clone();
