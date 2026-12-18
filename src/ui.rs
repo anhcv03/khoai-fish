@@ -714,6 +714,7 @@ impl AquariumSandbox {
                     dwell_timer: 0.0,
                     facing_left: angle.cos() < 0.0,
                     visual_phase: self.rng.gen_range(0.0..10.0),
+                    hunt: Default::default(),
                     startle_remaining: 0.,
                     flare_timer: 0.0,
                     bubble_timer: 0.0,
@@ -2071,6 +2072,33 @@ mod tests {
             assert_eq!(mesh.indices.len(), 144);
             assert!(mesh.vertices.iter().all(|v| rect.contains(v.pos)));
             assert!(mesh.calc_bounds().width() > 60. * zoom);
+        }
+    }
+
+    #[test]
+    fn full_preview_uses_current_archetype_for_chases() {
+        let mut hunter = config::SpeciesConfig::default();
+        hunter.archetype = BehaviorArchetype::PatrolPredator;
+        hunter.scale = 1.5;
+        hunter.count = 1;
+        let mut prey = config::SpeciesConfig::default();
+        prey.count = 1;
+        prey.scale = 0.75;
+        let mut species = [hunter, prey];
+        let size = egui::vec2(600., 400.);
+        let mut tank = AquariumSandbox::new();
+        tank.selected_only = false;
+        tank.sync(&species, 0, size);
+        for (i, f) in tank.fish.iter_mut().enumerate() {
+            f.screen_x = 200. + 150. * i as f32;
+            f.screen_y = 200.;
+        }
+        for expected in [true, false] {
+            let runtime = [species[0].to_runtime(0), species[1].to_runtime(1)];
+            tank.last_step -= Duration::from_millis(50);
+            tank.step(&species, &runtime, 260., size);
+            assert_eq!(tank.fish[0].state == FishState::Chasing, expected);
+            species[0].archetype = BehaviorArchetype::GracefulCruiser;
         }
     }
 

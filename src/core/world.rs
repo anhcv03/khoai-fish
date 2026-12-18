@@ -846,6 +846,7 @@ impl World {
                     dwell_timer: rng.gen_range(180.0..420.0),
                     facing_left: false,
                     visual_phase: rng.gen_range(0.0..std::f32::consts::TAU),
+                    hunt: Default::default(),
                     startle_remaining: 0.,
                     flare_timer: 0.,
                     bubble_timer: rng.gen_range(0.0..12.),
@@ -4369,6 +4370,46 @@ mod tests {
         }
         assert_eq!(w.fish[0].startle_remaining, 0.);
         assert_ne!(w.fish[0].state, FishState::Startled);
+    }
+
+    #[test]
+    fn a_chase_scatters_the_school_then_breaks_for_food_or_rest() {
+        for feed in [false, true] {
+            let mut w = world();
+            w.fish.truncate(3);
+            for (i, f) in w.fish.iter_mut().enumerate() {
+                f.species_id = if i == 0 { 11 } else { 1 };
+                f.screen_x = [260., 420., 460.][i];
+                f.screen_y = 300.;
+                f.vx = 0.;
+                f.vy = 0.;
+                f.dwell_timer = 300.;
+            }
+            let step = |w: &mut World| w.step(0.05, 12, (-1000., -1000.));
+            step(&mut w);
+            assert!(matches!(w.fish[0].hunt, Hunt::Pursuing { prey: 1, .. }));
+            // Allow a schoolmate initially facing the predator to turn.
+            for _ in 0..10 {
+                step(&mut w);
+            }
+            assert!(w.fish[0].vx > 0.);
+            for f in &w.fish[1..] {
+                assert_eq!(f.state, FishState::Evading);
+                assert!(f.vx > 0.);
+            }
+            assert!(w.fish[1].vy * w.fish[2].vy < 0.);
+            if feed {
+                w.feed(160., 300.);
+                step(&mut w);
+                assert_eq!(w.fish[0].state, FishState::SeekFood);
+            } else {
+                for _ in 0..50 {
+                    step(&mut w);
+                }
+            }
+            assert!(matches!(w.fish[0].hunt, Hunt::Resting(_)));
+            assert_eq!(w.fish.len(), 3);
+        }
     }
 
     #[test]

@@ -123,7 +123,11 @@ Focused app windows and opened or modified folders update recency information in
 | `GracefulCruiser` | Gentle turns and light flocking; favors preferred folders. |
 | `Territorial` | Holds a personal zone, avoids flocking, briefly flares near intruders. |
 | `BottomDweller` | Stays near the bottom with modest flocking. |
-| `PatrolPredator` | Weak flocking, occasional forward dashes; nearby prey move away. |
+| `PatrolPredator` | Patrols, picks a smaller fish to pursue, then rests between chases. |
+
+Select **Full tank** in the live preview to see interactions between species. Mini-Sharks, Arowanas and Volitans Lionfish use **Patrol predator** by default. Changing this behavior in the species editor controls which species hunt. A large koi stays peaceful and a territorial betta can flare without hunting.
+
+A predator picks a fish of another species within 250 pixels in the same tank. It must be at least 25% larger, including growth from meals. The target darts away and nearby schoolmates of its species scatter. Predators give up at close range, when the target gets away, or after about 2.4 seconds. They rest for 6–12 seconds before trying again. Food and click reactions interrupt chases. No fish are eaten, and golden seahorses and scarlet hermit crabs are left alone on the bottom.
 
 Glyphs stay upright while their positions tilt and undulate. The renderer selects left/right and pitched head glyphs from the fish's heading and mirrors directional tail glyphs, including Braille patterns. The UI preview uses the same heading and wave calculations.
 

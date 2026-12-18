@@ -21,6 +21,7 @@ repeat
   :Merge Z-order with Desktop and compute visible regions;
   :Record visits and process folder changes;
   :Advance world in substeps of at most 0.1 second;
+  :Match patrol predators to smaller neighbors, scatter schools and rest after pursuit;
   :Vary individual cruising speed and steer inward near walls;
   :Reflect desktop swimmers within their grown, rotated sprite bounds;
   :Apply pending growth at 5% per two seconds up to 150% of base size;

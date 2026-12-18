@@ -41,6 +41,7 @@ package "Core domain" {
   class "Fish" as Fish {
     growth: Growth
     state: FishState
+    hunt: Hunt
     startle_remaining: f32
     habitat_goal: HabitatGoal
     current_container: PathBuf
@@ -60,6 +61,7 @@ package "Core domain" {
   class "Portal" as Portal
   class "Rect" as Rect
   enum FishState
+  enum Hunt
   enum HabitatGoal
   enum BehaviorArchetype
 }

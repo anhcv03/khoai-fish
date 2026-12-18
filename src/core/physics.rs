@@ -333,6 +333,8 @@ fn integrate_steering(f: &mut Fish, desired: (f32, f32), max_accel: f32, dt: f32
             - std::f32::consts::PI;
         let rate = if f.state == FishState::SeekFood {
             CHASE_TURN_RATE
+        } else if matches!(f.state, FishState::Chasing | FishState::Evading) {
+            7.
         } else {
             MAX_TURN_RATE
         };
@@ -405,6 +407,7 @@ pub fn startle(f: &mut Fish, s: &Species, area: Rect, x: f32, y: f32) {
     f.vx = dx * burst;
     f.vy = dy * burst;
     f.target_food_id = None;
+    end_hunt(f);
     f.startle_remaining = 0.32;
     f.state = FishState::Startled;
     update_facing(f);
@@ -429,6 +432,118 @@ fn wall_turn(pos: f32, lo: i32, span: i32, velocity: f32, speed: f32) -> f32 {
     }
 }
 
+fn body_scale(f: &Fish, s: &Species) -> f32 {
+    s.visual_scale.clamp(0.5, 2.) * f.growth.factor()
+}
+
+fn end_hunt(f: &mut Fish) {
+    if matches!(f.hunt, Hunt::Pursuing { .. }) {
+        f.hunt = Hunt::Resting(9. + 3. * sample(f.id, f.visual_phase as u32));
+    }
+}
+
+// Read the same pre-step snapshot as flocking. A school shares a local
+// alarm, but only a predator can initiate a chase.
+fn social_velocity(
+    f: &mut Fish,
+    s: &Species,
+    neighbors: &Neighbors<'_>,
+    speed: f32,
+    dt: f32,
+) -> Option<(f32, f32)> {
+    let local = |p: &Fish| {
+        !p.dormant
+            && p.id != f.id
+            && p.owner_window_id == f.owner_window_id
+            && p.current_container == f.current_container
+    };
+    let peers = neighbors.fish.iter();
+    for hunter in peers.clone() {
+        let Hunt::Pursuing { prey, .. } = hunter.hunt else {
+            continue;
+        };
+        let dx = f.screen_x - hunter.screen_x;
+        let dy = f.screen_y - hunter.screen_y;
+        if !local(hunter) || dx.hypot(dy) > 350. {
+            continue;
+        }
+        if prey != f.id
+            && !(s.behavior == BehaviorArchetype::Schooling
+                && peers.clone().any(|p| {
+                    p.id == prey
+                        && local(p)
+                        && p.species_id == f.species_id
+                        && (p.screen_x - f.screen_x).hypot(p.screen_y - f.screen_y) < 85.
+                }))
+        {
+            continue;
+        }
+        // Neighbors break to different sides, then regroup through flocking.
+        let side = if f.id % 2 == 0 { 0.38 } else { -0.38 };
+        let escape = (dx - side * dy, dy + side * dx);
+        let length = escape.0.hypot(escape.1);
+        if length <= 0.01 {
+            continue;
+        }
+        end_hunt(f);
+        f.state = FishState::Evading;
+        return Some((
+            escape.0 / length * speed * 3.6,
+            escape.1 / length * speed * 3.6,
+        ));
+    }
+    if s.behavior != BehaviorArchetype::PatrolPredator {
+        end_hunt(f);
+        return None;
+    }
+    let (locked, remaining) = match f.hunt {
+        Hunt::Resting(_) => return None,
+        Hunt::Ready => (None, 2.4),
+        Hunt::Pursuing { prey, remaining } => (Some(prey), remaining - dt),
+    };
+    let size = body_scale(f, s);
+    let range = if locked.is_some() { 340. } else { 250. };
+    let candidate = peers
+        .filter_map(|p| {
+            if p.species_id == f.species_id
+                || locked.is_some_and(|id| id != p.id)
+                || p.habitat_goal != HabitatGoal::Stay
+                || p.state == FishState::Evacuate
+            {
+                return None;
+            }
+            let distance = (p.screen_x - f.screen_x).hypot(p.screen_y - f.screen_y);
+            if distance > range || !local(p) {
+                return None;
+            }
+            let kind = neighbors.species.iter().find(|k| k.id == p.species_id)?;
+            let small = body_scale(p, kind);
+            if size < 1.25 * small
+                || super::sprite::natural::floor_size(kind).is_some()
+                || distance < 32. * (size + small)
+            {
+                return None;
+            }
+            Some((p, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((p, distance)) = candidate.filter(|_| remaining > 0.) else {
+        end_hunt(f);
+        return None;
+    };
+    f.hunt = Hunt::Pursuing {
+        prey: p.id,
+        remaining,
+    };
+    f.state = FishState::Chasing;
+    // Lead a moving target, easing off as the gap closes.
+    let lead = (distance / 650.).min(0.28);
+    let dx = p.screen_x + p.vx * lead - f.screen_x;
+    let dy = p.screen_y + p.vy * lead - f.screen_y;
+    let factor = (speed * 4.6).min(distance * 1.6) / dx.hypot(dy).max(1.);
+    Some((dx * factor, dy * factor))
+}
+
 pub fn steer(
     f: &mut Fish,
     species: &Species,
@@ -442,9 +557,22 @@ pub fn steer(
     dt: f32,
 ) {
     let profile = behavior_profile(species.behavior);
+    if let Hunt::Resting(left) = f.hunt {
+        f.hunt = if left <= dt {
+            Hunt::Ready
+        } else {
+            Hunt::Resting(left - dt)
+        };
+    }
+    if f.state == FishState::Evacuate || f.habitat_goal != HabitatGoal::Stay {
+        end_hunt(f);
+    }
     // Faster tail beats during the sprint, without changing the food timer.
     f.visual_phase += dt.max(0.)
-        * if matches!(f.state, FishState::SeekFood | FishState::Startled) {
+        * if matches!(
+            f.state,
+            FishState::SeekFood | FishState::Startled | FishState::Chasing | FishState::Evading
+        ) {
             2.2
         } else {
             1.
@@ -504,14 +632,6 @@ pub fn steer(
             if d2 < 900. {
                 ax += dx / d2.max(1.) * 900.;
                 ay += dy / d2.max(1.) * 900.;
-            }
-            if species.visual_scale < 1.
-                && neighbors.species.iter().any(|kind| {
-                    kind.id == p.species_id && kind.behavior == BehaviorArchetype::PatrolPredator
-                })
-            {
-                ax += dx / d2.max(1.) * 1800.;
-                ay += dy / d2.max(1.) * 1800.;
             }
         }
     }
@@ -592,6 +712,14 @@ pub fn steer(
             FishState::SwimIdle
         };
     }
+    let social =
+        if f.state == FishState::SwimIdle && floor.is_none() && f.habitat_goal == HabitatGoal::Stay
+        {
+            social_velocity(f, species, neighbors, speed, dt)
+        } else {
+            end_hunt(f);
+            None
+        };
     if let Some((id, width, _)) = floor {
         let direction = if f.facing_left { -1. } else { 1. };
         let pace = if id == super::sprite::natural::HERMIT {
@@ -664,7 +792,7 @@ pub fn steer(
     } else {
         None
     };
-    let mut desired = desired.unwrap_or_else(|| {
+    let mut desired = desired.or(social).unwrap_or_else(|| {
         let mut heading = (
             f.vx + ax * dt * profile.turning,
             f.vy + ay * dt * profile.turning,
@@ -707,6 +835,8 @@ pub fn steer(
     }
     let acceleration = if target.is_some() {
         CHASE_ACCELERATION
+    } else if social.is_some() {
+        30.
     } else {
         12.
     };
@@ -1000,6 +1130,7 @@ mod tests {
             dwell_timer: 300.,
             facing_left: false,
             visual_phase: 0.,
+            hunt: Default::default(),
             startle_remaining: 0.,
             flare_timer: 0.,
             bubble_timer: 0.,
@@ -1115,6 +1246,54 @@ mod tests {
                 && paces.iter().any(|&p| p < 0.65)
                 && paces.iter().any(|&p| p > 1.4)
         );
+    }
+
+    #[test]
+    fn only_predators_hunt_and_growth_changes_eligibility() {
+        let species: Vec<Species> =
+            serde_json::from_str(include_str!("../../assets/species.json")).unwrap();
+        let mut prey = fish_at(1, 450., 300., 0, "/Desktop");
+        let can_chase = |s: &Species, p: &Fish| {
+            let mut f = fish_at(0, 300., 300., 0, "/Desktop");
+            f.species_id = s.id;
+            let n = Neighbors {
+                fish: std::slice::from_ref(p),
+                species: &species,
+                food: &[],
+                tanks: &[0],
+                pools: &[],
+            };
+            social_velocity(&mut f, s, &n, 30., 0.05).is_some()
+        };
+        for s in &species {
+            let mut big = s.clone();
+            big.visual_scale = 2.;
+            assert_eq!(
+                can_chase(&big, &prey),
+                s.behavior == BehaviorArchetype::PatrolPredator,
+                "{}",
+                s.name
+            );
+        }
+        let shark = &species[10];
+        prey.species_id = 6;
+        assert!(can_chase(shark, &prey));
+        for _ in 0..10 {
+            prey.growth.eat();
+        }
+        prey.growth.advance(20.);
+        assert!(!can_chase(shark, &prey));
+        for id in [23, 24] {
+            prey.species_id = id;
+            prey.growth = Default::default();
+            assert!(!can_chase(shark, &prey));
+        }
+        prey.species_id = 1;
+        prey.owner_window_id = 55;
+        assert!(!can_chase(shark, &prey));
+        prey.owner_window_id = 0;
+        prey.dormant = true;
+        assert!(!can_chase(shark, &prey));
     }
 
     #[test]

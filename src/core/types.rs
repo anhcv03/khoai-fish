@@ -45,6 +45,8 @@ pub enum FishState {
     SeekFood,
     FleeCursor,
     Startled,
+    Chasing,
+    Evading,
     Evacuate,
 }
 
@@ -148,8 +150,21 @@ impl Growth {
     }
 }
 
+// Transient, like steering velocity. Never restore peer IDs across sessions.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Hunt {
+    #[default]
+    Ready,
+    Pursuing {
+        prey: usize,
+        remaining: f32,
+    },
+    Resting(f32),
+}
+
 #[derive(Debug, Clone)]
 pub struct Fish {
+    pub hunt: Hunt,
     pub growth: Growth,
     pub id: usize,
     pub species_id: usize,
