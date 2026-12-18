@@ -1130,7 +1130,7 @@ impl World {
         self.rebuild_visibility();
     }
 
-    fn desktop_swim_rect(&self) -> Rect {
+    pub fn desktop_swim_rect(&self) -> Rect {
         self.desktop_work_rect
     }
     pub fn set_virtual_home(&mut self, home: Option<PathBuf>) {
@@ -2670,7 +2670,7 @@ impl World {
                 continue;
             }
             if f.depth == 0 {
-                physics::contain(f, desktop_swim_rect);
+                physics::contain_swimmer(f, s, desktop_swim_rect);
             } else {
                 physics::reflect_if_inside(f, tank_bounds, previous);
                 let screen = self.pools[0].bounds;

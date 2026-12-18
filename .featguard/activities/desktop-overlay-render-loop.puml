@@ -20,6 +20,7 @@ repeat
   :Merge Z-order with Desktop and compute visible regions;
   :Record visits and process folder changes;
   :Advance world in substeps of at most 0.1 second;
+  :Reflect desktop swimmers within their grown, rotated sprite bounds;
   :Apply pending growth at 5% per two seconds up to 150% of base size;
   :Clip food and bubbles to exposed regions;
   :Use the full work area for Windows desktop fish when enabled, otherwise clip to exposed regions;

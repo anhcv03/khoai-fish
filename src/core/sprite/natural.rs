@@ -123,8 +123,29 @@ pub struct Portrait {
 
 impl Portrait {
     pub fn height(&self) -> f32 {
-        let img = artwork(self.id);
-        self.length * img.height() as f32 / img.width() as f32
+        // Physics needs dimensions before the renderer loads any textures.
+        let &(x, y, right, bottom) = BOUNDS
+            .iter()
+            .chain(&REEF_BOUNDS)
+            .chain(&FLOOR_BOUNDS)
+            .nth(self.id - 1)
+            .unwrap();
+        self.length * (bottom - y) as f32 / (right - x) as f32
+    }
+
+    pub fn half_extents(&self, (hx, hy): (f32, f32)) -> (i32, i32) {
+        let l = self.length;
+        let h = self.height();
+        // Bound the entire tail beat so animation alone never moves the center.
+        let half = match self.id {
+            SEAHORSE => h * 0.5 + l * 0.028,
+            HERMIT => h * 0.5,
+            _ => h * (if self.flare { 0.58 } else { 0.523 }) + l * 0.081,
+        };
+        (
+            (l * hx.abs() * 0.5 + half * hy.abs()).ceil() as i32,
+            (l * hy.abs() * 0.5 + half * hx.abs()).ceil() as i32,
+        )
     }
 
     // Progress from tail tip (0) to nose (1). Hold the skull steady.
@@ -164,9 +185,7 @@ impl Portrait {
         let h = self.height();
         let l = self.length;
         let side = if left { -1. } else { 1. };
-        let half = h * 0.59 + l * 0.075;
-        let w = (l * hx.abs() * 0.5 + half * hy.abs()).ceil() as i32;
-        let rows = (l * hy.abs() * 0.5 + half * hx.abs()).ceil() as i32;
+        let (w, rows) = self.half_extents((hx, hy));
         // Cache each spine sample once, even when swimming at a steep pitch.
         let mut spine = [(0., 1.); 112];
         for (i, s) in spine.iter_mut().enumerate() {

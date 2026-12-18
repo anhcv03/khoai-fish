@@ -582,6 +582,73 @@ pub fn steer(
     f.screen_y += f.vy * dt;
     update_facing(f);
 }
+// Convert a pixel area to inclusive center limits. A body larger than an
+// axis stays centered on that axis, even during a resize.
+fn swim_bounds(f: &Fish, s: &Species, area: Rect) -> Rect {
+    use super::sprite::{
+        natural::{stock_id, Portrait},
+        visual_heading,
+    };
+    let heading = visual_heading(f.vx, f.vy, f.facing_left);
+    let scale = s.visual_scale.clamp(0.5, 2.) * f.growth.factor();
+    let (w, h) = if let Some(id) = stock_id(s) {
+        Portrait {
+            id,
+            length: 92. * scale,
+            phase: f.visual_phase * 9.,
+            flare: f.flare_timer > 0.,
+        }
+        .half_extents(heading)
+    } else {
+        let main = if f.flare_timer > 0. {
+            s.flare_sprite.as_ref().unwrap_or(&s.sprite)
+        } else {
+            &s.sprite
+        };
+        let mut cols = main.chars().count();
+        let mut rows = 0;
+        for row in &s.extra_rows {
+            cols = cols.max(row.glyphs.chars().count());
+            rows = rows.max(row.offset.unsigned_abs());
+        }
+        let along = (cols.saturating_sub(1) as f32 * 7. + 4.) * scale;
+        let across = rows as f32 * 10. * scale + 3.;
+        let radius = 14. * scale;
+        let (x, y) = (heading.0.abs(), heading.1.abs());
+        (
+            (along * x + across * y + radius).ceil() as i32,
+            (along * y + across * x + radius).ceil() as i32,
+        )
+    };
+    let axis = |start: i32, size: i32, pad: i32| {
+        let span = (size - 1).max(0);
+        (start + pad.min(span / 2), (span - 2 * pad).max(0))
+    };
+    let (x, w) = axis(area.x, area.w, w);
+    let (y, h) = axis(area.y, area.h, h);
+    Rect { x, y, w, h }
+}
+
+// Keep feeding and portal hit tests at the simulation anchor even when
+// the visible body must stay farther in from the edge.
+pub fn display_center(f: &Fish, s: &Species, area: Rect) -> (f32, f32) {
+    let r = swim_bounds(f, s, area);
+    (
+        f.screen_x.clamp(r.x as f32, (r.x + r.w) as f32),
+        f.screen_y.clamp(r.y as f32, (r.y + r.h) as f32),
+    )
+}
+
+pub fn contain_swimmer(f: &mut Fish, s: &Species, area: Rect) {
+    // Keep edge food and icon portals reachable by the simulation anchor.
+    let limits = if f.target_food_id.is_some() || f.habitat_goal == HabitatGoal::DiveToChild {
+        area
+    } else {
+        swim_bounds(f, s, area)
+    };
+    contain(f, limits);
+}
+
 pub fn contain(f: &mut Fish, r: Rect) {
     // Tank boundaries use screen-space anchors so overlapping pools stay connected.
     let left = r.x as f32;
@@ -893,6 +960,84 @@ mod tests {
             owner_window_id: owner,
             age: 0.,
         }
+    }
+
+    #[test]
+    fn grown_fish_reflect_with_every_pixel_inside_the_desktop() {
+        use crate::core::sprite::{
+            natural::{stock_id, Portrait},
+            visual_heading,
+        };
+        let area = Rect {
+            x: -900,
+            y: 30,
+            w: 900,
+            h: 650,
+        };
+        let species: Vec<Species> =
+            serde_json::from_str(include_str!("../../assets/species.json")).unwrap();
+        for s in &species {
+            for (vx, vy) in [
+                (3., 4.),
+                (-3., 4.),
+                (-3., -4.),
+                (3., -4.),
+                (1., 0.),
+                (0., -1.),
+            ] {
+                let mut f = fish_at(
+                    0,
+                    if vx < 0. { -900. } else { 0. },
+                    if vy < 0. { 30. } else { 680. },
+                    0,
+                    "/Desktop",
+                );
+                for _ in 0..10 {
+                    f.growth.eat();
+                }
+                f.growth.advance(20.);
+                f.flare_timer = 1.;
+                f.vx = vx;
+                f.vy = vy;
+                contain_swimmer(&mut f, s, area);
+                assert_eq!((f.vx, f.vy), (-vx, -vy));
+                let p = Portrait {
+                    id: stock_id(s).unwrap(),
+                    length: 92. * s.visual_scale.clamp(0.5, 2.) * f.growth.factor(),
+                    phase: 1.3,
+                    flare: true,
+                };
+                let mut pixels = 0;
+                p.draw(
+                    visual_heading(f.vx, f.vy, f.vx < 0.),
+                    f.vx < 0.,
+                    |dx, dy, _| {
+                        pixels += 1;
+                        assert!((-900..0).contains(&(f.screen_x.round() as i32 + dx)));
+                        assert!((30..680).contains(&(f.screen_y.round() as i32 + dy)));
+                    },
+                );
+                assert!(pixels > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn edge_feeding_keeps_target_reachable_and_body_visible() {
+        let s = &crate::core::sprite::natural::reef_species()[0];
+        let mut f = fish_at(0, 800., 600., 0, "/Desktop");
+        f.target_food_id = Some(1);
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600,
+        };
+        contain_swimmer(&mut f, s, area);
+        assert_eq!((f.screen_x, f.screen_y), (800., 600.));
+        let (x, y) = display_center(&f, s, area);
+        assert!(x <= 799. - 46. * s.visual_scale && y < 599.);
+        assert_eq!(display_center(&f, s, Rect { w: 7, h: 5, ..area }), (3., 2.));
     }
 
     #[test]

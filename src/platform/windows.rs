@@ -850,6 +850,11 @@ impl WindowsOverlay {
         if clip.is_empty() || fish.dormant {
             return Ok(());
         }
+        let (x, y) = if fish.depth == 0 {
+            crate::core::physics::display_center(fish, species, world.desktop_swim_rect())
+        } else {
+            (fish.screen_x, fish.screen_y)
+        };
         let facing_left = visual_facing_left(fish.vx, fish.facing_left);
         let heading = visual_heading(fish.vx, fish.vy, facing_left);
         let scale = species.visual_scale.clamp(0.5, 2.0) * fish.growth.factor();
@@ -861,8 +866,8 @@ impl WindowsOverlay {
                 phase: fish.visual_phase * 9.0,
                 flare: fish.flare_timer > 0.0,
             };
-            let cx = fish.screen_x.round() as i32;
-            let cy = fish.screen_y.round() as i32;
+            let cx = x.round() as i32;
+            let cy = y.round() as i32;
             portrait.draw(heading, facing_left, |x, y, color| {
                 self.pixel(cx + x, cy + y, color, clip);
             });
@@ -909,15 +914,7 @@ impl WindowsOverlay {
                     species,
                     roles.as_bytes().get(index).copied().unwrap_or(b'B'),
                 );
-                self.glyph(
-                    glyph,
-                    fish.screen_x + dx,
-                    fish.screen_y + dy,
-                    size,
-                    rotation,
-                    color,
-                    clip,
-                )?;
+                self.glyph(glyph, x + dx, y + dy, size, rotation, color, clip)?;
             }
         }
         Ok(())

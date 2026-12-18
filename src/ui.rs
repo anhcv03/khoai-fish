@@ -790,7 +790,7 @@ impl AquariumSandbox {
                 None,
                 dt,
             );
-            physics::contain(fish, bounds);
+            physics::contain_swimmer(fish, &runtime[fish.species_id], bounds);
         }
         for food in &mut self.food {
             physics::update_food(food, dt);
@@ -1181,10 +1181,16 @@ impl FishUi {
                     ),
                 );
             }
+            let mut pose = PreviewPose::from(fish);
+            (pose.x, pose.y) = physics::display_center(
+                fish,
+                &runtime[fish.species_id],
+                AquariumSandbox::bounds(size),
+            );
             paint_preview_fish(
                 &painter,
                 rect.min,
-                PreviewPose::from(fish),
+                pose,
                 &self.config.species[fish.species_id],
                 &runtime[fish.species_id],
                 1.0,

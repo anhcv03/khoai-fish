@@ -1,6 +1,6 @@
 [package]
 name = "khoai-fish"
-version = "0.2.10"
+version = "0.2.11"
 edition = "2021"
 description = "Desktop ASCII aquarium for Linux and Windows"
 license = "MIT"
