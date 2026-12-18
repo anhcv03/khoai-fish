@@ -803,7 +803,7 @@ impl AquariumSandbox {
             }
             if let Some(fish) = self.fish.iter_mut().find(|fish| {
                 fish.target_food_id == Some(food.id)
-                    && (fish.screen_x - food.x).hypot(fish.screen_y - food.y) < 12.0
+                    && physics::can_eat(fish, &runtime[fish.species_id], food, 12.)
             }) {
                 fish.growth.eat();
                 return false;
@@ -2066,6 +2066,37 @@ mod tests {
             assert_eq!(mesh.indices.len(), 144);
             assert!(mesh.vertices.iter().all(|v| rect.contains(v.pos)));
             assert!(mesh.calc_bounds().width() > 60. * zoom);
+        }
+    }
+
+    #[test]
+    fn preview_floor_animals_collect_corner_pellets() {
+        use khoai_fish::core::sprite::natural::{floor_size, reef_species};
+        for stock in reef_species().iter().filter(|s| floor_size(s).is_some()) {
+            let mut item = config::SpeciesConfig::from(stock);
+            item.count = 1;
+            let species = [item];
+            let runtime = [species[0].to_runtime(0)];
+            let size = egui::vec2(500., 300.);
+            let mut tank = AquariumSandbox::new();
+            tank.sync(&species, 0, size);
+            tank.fish[0].screen_x = 110.;
+            tank.food.push(Food {
+                id: 1,
+                x: 12.,
+                y: 272.,
+                vx: 0.,
+                vy: 0.,
+                age: 0.,
+                owner_window_id: None,
+                container_path: PREVIEW_CONTAINER.into(),
+            });
+            for _ in 0..300 {
+                tank.last_step -= Duration::from_millis(50);
+                tank.step(&species, &runtime, 260., size);
+            }
+            assert!(tank.food.is_empty(), "{}", stock.name);
+            assert!(tank.fish[0].growth.factor() > 1.);
         }
     }
 

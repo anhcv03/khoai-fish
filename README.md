@@ -230,7 +230,7 @@ Each left-click on exposed aquarium background drops food. The first or a slow c
 
 **Growth.** Each pellet a fish eats adds 5% of its configured size over two seconds of simulation time. Extra meals queue up to a total increase of 50%. Growth belongs to the individual fish and survives a desktop aquarium restart. The live preview has its own temporary population. Use **Save Config** to keep your fish. **Save & Apply (Reset)** starts a new population at base size.
 
-Pellets burst radially in 2D with random speed, slow to a stop, and stay in the clicked Desktop or folder pool. Fish detect reachable pellets within `food_smell_radius` (or their species override), accelerate into a sprint, and turn at a limited rate for curved pursuit. They also avoid the cursor, flock, and bounce at boundaries. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
+Pellets burst radially in 2D with random speed, then sink at 24 pixels per second and settle on the floor of the clicked desktop or folder. Golden seahorses and scarlet hermit crabs move along the bottom to collect pellets beneath them, including food in corners. Fish detect reachable pellets within `food_smell_radius` (or their species override), accelerate into a sprint, and turn at a limited rate for curved pursuit. They also avoid the cursor, flock, and bounce at boundaries. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
 
 ### Tests
 

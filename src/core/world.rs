@@ -2737,7 +2737,7 @@ impl World {
             self.food.retain(|p| {
                 if p.age < physics::FOOD_LIFETIME
                     && physics::can_access_food(f, p, &connected)
-                    && (p.x - f.screen_x).hypot(p.y - f.screen_y) <= 14.
+                    && physics::can_eat(f, s, p, 14.)
                 {
                     f.growth.eat();
                     false
@@ -4461,6 +4461,35 @@ mod tests {
         assert!(w.food.iter().any(|food| food.owner_window_id == Some(10)));
         w.sync_pools(vec![], w.pools[0].bounds);
         assert!(w.food.iter().all(|food| food.owner_window_id.is_none()));
+    }
+
+    #[test]
+    fn bottom_animals_pursue_settled_food_and_grow() {
+        for s in crate::core::sprite::natural::reef_species()
+            .iter()
+            .filter(|s| crate::core::sprite::natural::floor_size(s).is_some())
+        {
+            let mut w = world();
+            w.fish.truncate(1);
+            let f = &mut w.fish[0];
+            f.species_id = s.id;
+            f.screen_x = 140.;
+            f.decision_timer = 100.;
+            w.feed(3., 100.);
+            w.food[0].vx = 0.;
+            w.food[0].vy = 0.;
+            w.advance_food(30.);
+            assert_eq!(w.food[0].y, 697.);
+            let mut rng = rand::rngs::mock::StepRng::new(0, 0);
+            for _ in 0..400 {
+                w.step_with_rng(0.1, s.active_start_hour, (-1000., -1000.), &mut rng);
+                if w.fish[0].growth.factor() > 1. {
+                    break;
+                }
+            }
+            assert!(w.food.is_empty(), "{}", s.name);
+            assert!(w.fish[0].growth.factor() > 1.);
+        }
     }
 
     #[test]

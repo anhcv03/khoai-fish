@@ -1,6 +1,7 @@
 use super::types::*;
 use rand::Rng;
 pub const FOOD_LIFETIME: f32 = 120.;
+const SINK_SPEED: f32 = 24.;
 const FOOD_DAMPING: f32 = 4.5;
 const FORAGE_SPEED_MULTIPLIER: f32 = 1.8;
 const MAX_TURN_RATE: f32 = 3.2;
@@ -229,6 +230,29 @@ pub fn can_access_food(fish: &Fish, food: &Food, connected: &[u64]) -> bool {
                 .is_some_and(|id| id != fish.owner_window_id && connected.contains(&id)))
 }
 
+// Floor animals move horizontally. Include the space between the belly
+// and the floor, including the seahorse's maximum hover clearance.
+fn floor_distance(f: &Fish, food: &Food, (id, width, height): (usize, f32, f32)) -> (f32, f32) {
+    let hover = if id == super::sprite::natural::SEAHORSE {
+        23.
+    } else {
+        0.
+    };
+    let dy = food.y - f.screen_y;
+    let vertical = dy - dy.clamp(0., height * 0.5 + hover);
+    let horizontal = ((food.x - f.screen_x).abs() - width * 0.5).max(0.);
+    (horizontal, vertical)
+}
+
+pub fn can_eat(f: &Fish, s: &Species, food: &Food, radius: f32) -> bool {
+    if let Some((id, w, h)) = super::sprite::natural::floor_size(s) {
+        let g = f.growth.factor();
+        let (x, y) = floor_distance(f, food, (id, w * g, h * g));
+        return x <= 3. && y.abs() <= 11.;
+    }
+    (food.x - f.screen_x).hypot(food.y - f.screen_y) <= radius
+}
+
 pub fn food_remaining_time(food: &Food, _bounds: Rect) -> f32 {
     (FOOD_LIFETIME - food.age).max(0.)
 }
@@ -255,7 +279,8 @@ pub fn food_intercept(
     let drift = (1. - (-FOOD_DAMPING * lead).exp()) / FOOD_DAMPING;
     let target = (
         (food.x + food.vx * drift).clamp(bounds.x as f32, (bounds.x + bounds.w - 1) as f32),
-        (food.y + food.vy * drift).clamp(bounds.y as f32, (bounds.y + bounds.h - 1) as f32),
+        (food.y + food.vy * drift + SINK_SPEED * lead)
+            .clamp(bounds.y as f32, (bounds.y + bounds.h - 1) as f32),
     );
     Some((target, travel))
 }
@@ -449,14 +474,19 @@ pub fn steer(
                 .food
                 .iter()
                 .filter_map(|food| {
-                    if floor.is_some() && (food.y - f.screen_y).abs() > 11. {
-                        return None;
-                    }
                     if !can_access_food(f, food, neighbors.tanks) {
                         return None;
                     }
                     let bounds = food_bounds(food, neighbors.pools)?;
-                    let distance = (food.x - f.screen_x).hypot(food.y - f.screen_y);
+                    let distance = if let Some(body) = floor {
+                        let (x, y) = floor_distance(f, food, body);
+                        if y.abs() > 11. {
+                            return None;
+                        }
+                        x.hypot(y)
+                    } else {
+                        (food.x - f.screen_x).hypot(food.y - f.screen_y)
+                    };
                     if distance > food_smell_radius
                         || food_intercept(f, food, bounds, speed).is_none()
                     {
@@ -724,7 +754,8 @@ pub fn update_food(food: &mut Food, dt: f32) {
     let damping = (-FOOD_DAMPING * dt).exp();
     let drift = (1. - damping) / FOOD_DAMPING;
     food.x += food.vx * drift;
-    food.y += food.vy * drift;
+    // Velocity stores only the initial burst. Settling continues after it fades.
+    food.y += food.vy * drift + SINK_SPEED * dt;
     food.vx *= damping;
     food.vy *= damping;
     if food.vx.hypot(food.vy) < 0.05 {
@@ -1161,7 +1192,7 @@ mod tests {
         let lead = (travel * 0.6).min(0.5);
         let drift = (1. - (-FOOD_DAMPING * lead).exp()) / FOOD_DAMPING;
         assert!((target_x - (food.x + food.vx * drift)).abs() < 1e-5);
-        assert!((target_y - (food.y + food.vy * drift)).abs() < 1e-5);
+        assert!((target_y - (food.y + food.vy * drift + SINK_SPEED * lead)).abs() < 1e-5);
         food.x = 510.;
         assert!(food_intercept(&fish, &food, bounds, 30.).is_none());
         food.age = 119.95;
@@ -1354,7 +1385,7 @@ mod tests {
         assert!(fish.vx < 0.);
     }
     #[test]
-    fn radial_food_velocity_varies_and_decelerates_to_rest() {
+    fn radial_burst_fades_while_food_keeps_sinking() {
         use rand::{rngs::StdRng, SeedableRng};
         let mut rng = StdRng::seed_from_u64(42);
         let velocities: Vec<_> = (0..100).map(|_| food_burst_velocity(&mut rng)).collect();
@@ -1378,7 +1409,7 @@ mod tests {
         };
         update_food(&mut food, 0.1);
         assert!((food.vx - 180. * (-0.45_f32).exp()).abs() < 1e-4);
-        assert_eq!(food.y, 100.);
+        assert_eq!(food.y, 102.4);
         assert!(food.x > 100.);
         for _ in 0..30 {
             update_food(&mut food, 0.1);
@@ -1386,6 +1417,7 @@ mod tests {
         assert_eq!(food.vx, 0.);
         assert_eq!(food.vy, 0.);
         assert!((food.x - 140.).abs() < 0.1);
+        assert!((food.y - 174.4).abs() < 0.01);
     }
     #[test]
     fn connections_are_transitive_but_desktop_is_not_a_bridge() {
