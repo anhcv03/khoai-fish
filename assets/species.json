@@ -376,5 +376,33 @@
     "base_speed": 0.85,
     "active_start_hour": 18,
     "active_end_hour": 6
+  },
+  {
+    "id": 23,
+    "name": "Golden Seahorse",
+    "sprite": "∿§•›",
+    "roles": "TAEB",
+    "behavior": "BottomDweller",
+    "visual_scale": 0.5,
+    "color": 16760614,
+    "accent_color": 16771459,
+    "eye_color": 1515571,
+    "base_speed": 0.49,
+    "active_start_hour": 7,
+    "active_end_hour": 19
+  },
+  {
+    "id": 24,
+    "name": "Scarlet Hermit Crab",
+    "sprite": "◉╱•⋗",
+    "roles": "TAEB",
+    "behavior": "BottomDweller",
+    "visual_scale": 0.94,
+    "color": 14566184,
+    "accent_color": 16172692,
+    "eye_color": 1515571,
+    "base_speed": 0.66,
+    "active_start_hour": 17,
+    "active_end_hour": 7
   }
 ]

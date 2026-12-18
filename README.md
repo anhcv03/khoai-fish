@@ -34,7 +34,7 @@
 | Desktop aquarium | Uses a full-monitor transparent overlay that reaches the top screen edge; the visible swim area stays above the bottom taskbar or dock. |
 | Feeding | Click to release radial food bursts; fish detect nearby pellets and pursue them with accelerating, curved motion. |
 | Folder and app migration | Fish move among the Desktop, folders, and allowed app windows using a normalized posterior model and species active hours. |
-| Species | Ships 22 species with five archetypes, local-hour schedules, Unicode sprites, directional heads, and per-part RGBA colors. |
+| Species | Ships 24 species with five archetypes, local-hour schedules, Unicode sprites, directional heads, and per-part RGBA colors. |
 | Configuration | Shares one JSON file between the GUI and daemon modes of `khoai-fish`. Both platforms hot-reload saved changes. |
 | Configuration app | Provides a live ASCII preview, species controls, active hours, persistence actions, and instant English/Vietnamese switching. |
 
@@ -42,7 +42,7 @@
 
 In **Aquarium & Species → Reef fish** (**Bể Cá & Loài → Cá biển**), pick a species or add all missing reef species, then save. Existing tanks retain their settings. New entries start at one fish, or zero if the tank already has 1,000 fish. Selecting an existing entry preserves its count.
 
-The reef collection includes Ocellaris Clownfish, Blue Tang, Yellow Boxfish, Volitans Lionfish, Mandarin Dragonet, Royal Gramma, Yellow Tang, Emperor Angelfish, Copperband Butterflyfish and Banggai Cardinalfish. The settings previews and Windows overlay use original generated artwork. The Linux overlay uses glyphs. Swimming parameters are animation settings.
+The reef collection includes Ocellaris Clownfish, Blue Tang, Yellow Boxfish, Volitans Lionfish, Mandarin Dragonet, Royal Gramma, Yellow Tang, Emperor Angelfish, Copperband Butterflyfish and Banggai Cardinalfish. Two more species live near the floor. The Golden Seahorse hovers upright above it and the Scarlet Hermit Crab walks along it. Drop food near their level to feed them. The settings previews and Windows overlay use original generated artwork. The Linux overlay uses glyphs. Swimming parameters are animation settings.
 
 Defaults: 75 fish at 30 FPS. Supported ranges: 1–1,000 fish and 1–120 FPS.
 
@@ -100,7 +100,7 @@ The update view shows a progress bar and checking, download, installation, and r
 
 ### Direct JSON editing
 
-The file is created with 22 default species and settings on first launch:
+The file is created with 24 default species and settings on first launch:
 
 | Platform | Path |
 | --- | --- |

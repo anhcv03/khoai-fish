@@ -47,6 +47,21 @@ const REEF_BOUNDS: [(u32, u32, u32, u32); 10] = [
     (516, 1184, 978, 1457),
 ];
 
+pub const SEAHORSE: usize = 23;
+pub const HERMIT: usize = 24;
+const FLOOR_BOUNDS: [(u32, u32, u32, u32); 2] = [(0, 0, 448, 887), (551, 172, 1774, 790)];
+
+// Use the atlas proportions without decoding the artwork in the simulation.
+pub fn floor_size(species: &Species) -> Option<(usize, f32, f32)> {
+    if species.behavior != crate::core::types::BehaviorArchetype::BottomDweller {
+        return None;
+    }
+    let id = stock_id(species)?;
+    let &(x, y, right, bottom) = FLOOR_BOUNDS.get(id.checked_sub(SEAHORSE)?)?;
+    let width = 92. * species.visual_scale;
+    Some((id, width, width * (bottom - y) as f32 / (right - x) as f32))
+}
+
 pub fn reef_species() -> &'static [Species] {
     &STOCK[BOUNDS.len()..]
 }
@@ -74,6 +89,10 @@ static ART: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
     art.extend(decode_sheet(
         include_bytes!("../../../assets/picture/reef.png"),
         &REEF_BOUNDS,
+    ));
+    art.extend(decode_sheet(
+        include_bytes!("../../../assets/picture/seafloor.png"),
+        &FLOOR_BOUNDS,
     ));
     art
 });
@@ -110,6 +129,20 @@ impl Portrait {
 
     // Progress from tail tip (0) to nose (1). Hold the skull steady.
     pub fn spine(&self, u: f32) -> (f32, f32) {
+        if self.id == SEAHORSE {
+            // A gentle rock around the belly keeps the curled tail below the head.
+            return (
+                (u - 0.5) * self.length * 0.055 * (self.phase * 0.22).sin(),
+                1.,
+            );
+        }
+        if self.id == HERMIT {
+            // Alternate foot lifts along the underside. Keep the shell steady.
+            let lift = ((self.phase * 1.5 + u * 31.).sin()).max(0.)
+                * (1. - ((u - 0.51) * 2.1).abs()).max(0.)
+                * 0.045;
+            return (-lift * self.height() * 0.5, 1. - lift);
+        }
         let flex = (1. - u / 0.74).max(0.);
         // Boxfish steer with a small tail flick. Lionfish glide with slower sweeps.
         let (beat, amplitude) = match self.id {

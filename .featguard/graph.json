@@ -93,12 +93,13 @@
     "motion-foraging": {
       "id": "motion-foraging",
       "name": "Fish Motion and Foraging Physics",
-      "description": "Implements behavior archetype steering, flocking, cursor avoidance, food scent pursuit, pellet motion, and normalized migration weighting.",
+      "description": "Implements behavior archetype steering, flocking, cursor avoidance, food scent pursuit, pellet motion, and normalized migration weighting. Golden seahorses hover near the floor and scarlet hermit crabs walk along it.",
       "files": [
         "src/core/physics.rs"
       ],
       "dependsOn": [
-        "domain-types"
+        "domain-types",
+        "species-visuals"
       ],
       "invariants": [
         "Posterior weights combine visit score, recency, remaining capacity, and distance, normalize over eligible candidates, and give full containers zero weight.",
@@ -249,13 +250,14 @@
     "species-visuals": {
       "id": "species-visuals",
       "name": "Species and Sprite Geometry",
-      "description": "Supplies the 22 default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview. Shares the embedded portrait atlases and swimming poses between both previews and the Windows overlay.",
+      "description": "Supplies the 24 default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview. Shares the embedded portrait atlases and swimming poses between both previews and the Windows overlay.",
       "files": [
         "assets/species.json",
         "src/core/sprite.rs",
         "src/core/sprite/natural.rs",
         "assets/picture/fish.png",
-        "assets/picture/reef.png"
+        "assets/picture/reef.png",
+        "assets/picture/seafloor.png"
       ],
       "dependsOn": [
         "domain-types"

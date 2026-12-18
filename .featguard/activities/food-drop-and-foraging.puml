@@ -18,6 +18,9 @@ endif
 repeat
   :Damp pellet velocity and keep pellet inside its pool;
   :Find food reachable through connected window chain;
+  if (Golden seahorse or scarlet hermit crab?) then (yes)
+    :Track the tank floor and restrict food pursuit to reachable heights;
+  endif
   if (Within configured or species scent radius and intercept valid?) then (yes)
     :Use curved scent heading and bounded inertial steering;
     :Sprint toward food while respecting cursor avoidance;

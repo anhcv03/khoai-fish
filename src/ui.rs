@@ -429,6 +429,14 @@ fn paint_preview_fish(
     let heading = visual_heading(pose.vx, pose.vy, facing_left);
     use khoai_fish::core::sprite::natural::{artwork, stock_id, Portrait};
     if let Some(id) = stock_id(runtime) {
+        let heading = if matches!(
+            id,
+            khoai_fish::core::sprite::natural::SEAHORSE | khoai_fish::core::sprite::natural::HERMIT
+        ) {
+            (if facing_left { -1. } else { 1. }, 0.)
+        } else {
+            heading
+        };
         let img = artwork(id);
         let key = egui::Id::new(("stock-fish", id));
         let texture = painter
@@ -1977,9 +1985,9 @@ mod tests {
     #[test]
     fn reef_catalog_preserves_existing_tanks_and_respects_capacity() {
         let reef = khoai_fish::core::sprite::natural::reef_species();
-        assert_eq!(reef.len(), 10);
+        assert_eq!(reef.len(), 12);
         let mut cfg = AppConfig::default();
-        assert_eq!(cfg.species.len(), 22);
+        assert_eq!(cfg.species.len(), 24);
         cfg.species.truncate(12);
         cfg.species[0].speed = 2.38;
         let original = cfg.species.clone();
@@ -1989,7 +1997,7 @@ mod tests {
             }
         }
         assert_eq!(&cfg.species[..12], original.as_slice());
-        assert_eq!(cfg.species.len(), 22);
+        assert_eq!(cfg.species.len(), 24);
         assert!(cfg.species[12..].iter().all(|s| s.count == 1));
         cfg.validate().unwrap();
         cfg.species.truncate(1);

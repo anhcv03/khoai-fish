@@ -352,7 +352,19 @@ pub fn steer(
     let profile = behavior_profile(species.behavior);
     f.visual_phase += dt.max(0.);
     f.flare_timer = (f.flare_timer - dt.max(0.)).max(0.);
-    if f.state == FishState::Evacuate {
+    let floor = super::sprite::natural::floor_size(species);
+    if let Some((id, _, height)) = floor {
+        let clearance = if id == super::sprite::natural::SEAHORSE {
+            16. + 7. * (f.visual_phase * 1.65).sin()
+        } else {
+            0.
+        };
+        let h = bounds.h.max(0) as f32;
+        let half = (height * 0.5).min(h * 0.5);
+        f.screen_y = bounds.y as f32 + (h - half - clearance).max(half);
+        f.vy = 0.;
+    }
+    if f.state == FishState::Evacuate && floor.is_none() {
         f.target_food_id = None;
         f.screen_x += f.vx * dt;
         f.screen_y += f.vy * dt;
@@ -435,6 +447,9 @@ pub fn steer(
                 .food
                 .iter()
                 .filter_map(|food| {
+                    if floor.is_some() && (food.y - f.screen_y).abs() > 11. {
+                        return None;
+                    }
                     if !can_access_food(f, food, neighbors.tanks) {
                         return None;
                     }
@@ -455,7 +470,7 @@ pub fn steer(
     } else {
         target.map(|(food, _)| food.id)
     };
-    if f.state != FishState::Evacuate {
+    if f.state != FishState::Evacuate || floor.is_some() {
         f.state = if fleeing {
             FishState::FleeCursor
         } else if target.is_some() {
@@ -463,6 +478,39 @@ pub fn steer(
         } else {
             FishState::SwimIdle
         };
+    }
+    if let Some((id, width, _)) = floor {
+        let direction = if f.facing_left { -1. } else { 1. };
+        let pace = if id == super::sprite::natural::HERMIT {
+            (0.7 + 0.6 * (f.visual_phase * 1.2).sin()).max(0.12)
+        } else {
+            0.72 + 0.25 * (f.visual_phase * 1.65).cos()
+        };
+        let desired = if fleeing {
+            dx.signum() * speed * 1.8
+        } else if let Some((food, _)) = target {
+            (food.x - f.screen_x).clamp(-1., 1.) * speed * 1.5
+        } else {
+            direction * pace * speed
+        };
+        let limit = speed * 6. * dt.max(0.);
+        f.vx += (desired - f.vx).clamp(-limit, limit);
+        f.screen_x += f.vx * dt;
+        let w = bounds.w.max(0) as f32;
+        let margin = (width * 0.5).min(w * 0.5);
+        let left = bounds.x as f32 + margin;
+        let right = bounds.x as f32 + w - margin;
+        if f.screen_x <= left {
+            f.screen_x = left;
+            f.vx = f.vx.abs();
+        } else if f.screen_x >= right {
+            f.screen_x = right;
+            f.vx = -f.vx.abs();
+        }
+        if f.vx.abs() > 0.01 {
+            f.facing_left = f.vx < 0.;
+        }
+        return;
     }
     if fleeing {
         ax += if dx.abs() + dy.abs() < 0.1 {
@@ -841,6 +889,65 @@ mod tests {
             container_path: path.into(),
             owner_window_id: owner,
             age: 0.,
+        }
+    }
+
+    #[test]
+    fn seafloor_animals_follow_resized_floor_and_ignore_high_pellets() {
+        use crate::core::sprite::natural::{floor_size, reef_species, HERMIT};
+        for stock in reef_species().iter().filter(|s| floor_size(s).is_some()) {
+            let (id, width, height) = floor_size(stock).unwrap();
+            // Existing tanks can add either animal at an arbitrary runtime index.
+            let species = crate::core::config::SpeciesConfig::from(stock).to_runtime(1);
+            let mut fish = fish_at(0, 100., 10., 0, "/Desktop");
+            fish.vy = -90.;
+            let mut min_gap = f32::MAX;
+            let mut max_gap = 0_f32;
+            for frame in 0..300 {
+                let bounds = Rect {
+                    x: 25,
+                    y: 50,
+                    w: 400,
+                    h: if frame < 150 { 400 } else { 250 },
+                };
+                let pool = WindowPool {
+                    window_id: 0,
+                    target_path: "/Desktop".into(),
+                    bounds,
+                    is_minimized: false,
+                };
+                let food = [pellet(1, 100., 120., None, "/Desktop")];
+                steer(
+                    &mut fish,
+                    &species,
+                    &Neighbors {
+                        fish: &[],
+                        species: std::slice::from_ref(&species),
+                        food: &food,
+                        tanks: &[0],
+                        pools: &[pool],
+                    },
+                    bounds,
+                    None,
+                    0.,
+                    900.,
+                    species.base_speed * 25.,
+                    None,
+                    0.05,
+                );
+                let gap = (bounds.y + bounds.h) as f32 - fish.screen_y - height / 2.;
+                min_gap = min_gap.min(gap);
+                max_gap = max_gap.max(gap);
+                assert!(fish.target_food_id.is_none());
+                assert_eq!(fish.vy, 0.);
+                assert!((25. + width / 2. ..=425. - width / 2.).contains(&fish.screen_x));
+            }
+            assert!(fish.screen_x > 110.);
+            if id == HERMIT {
+                assert!(min_gap.abs() < 0.001 && max_gap.abs() < 0.001);
+            } else {
+                assert!(min_gap >= 8.99 && max_gap <= 23.01 && max_gap - min_gap > 12.);
+            }
         }
     }
 
