@@ -16,6 +16,7 @@ else (no)
   stop
 endif
 repeat
+  :Release delayed droppings from fed fish and limit recycling to bottom dwellers;
   :Damp burst velocity and sink pellets at 24 pixels per second until they settle on the pool floor;
   :Skip food below 30 hunger and scale detection range and pursuit speed with appetite;
   if (Golden seahorse or scarlet hermit crab?) then (yes)

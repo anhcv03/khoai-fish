@@ -848,6 +848,7 @@ impl World {
                     dwell_timer: rng.gen_range(180.0..420.0),
                     facing_left: false,
                     visual_phase: rng.gen_range(0.0..std::f32::consts::TAU),
+                    digestion: None,
                     hunt: Default::default(),
                     startle_remaining: 0.,
                     flare_timer: 0.,
@@ -1174,6 +1175,7 @@ impl World {
             if (fish.id, fish.species_id) == (previous.id, previous.species_id) {
                 fish.growth = previous.growth;
                 fish.hunger = previous.hunger;
+                fish.digestion = previous.digestion;
             }
         }
         self.last_visited_unix_secs = old.last_visited_unix_secs.clone();
@@ -1879,6 +1881,7 @@ impl World {
                 self.food.remove(0);
             }
             self.food.push(Food {
+                dropping: false,
                 id: self.next_food_id,
                 x,
                 y,
@@ -2360,6 +2363,17 @@ impl World {
         self.advance_offscreen_with_decisions(dt, hour, &decisions, rng);
         for fish in &mut self.fish {
             fish.advance_metabolism(dt);
+            if self.enable_feeding {
+                physics::digest(
+                    fish,
+                    dt,
+                    &mut self.food,
+                    &mut self.next_food_id,
+                    MAX_FOOD_PELLETS,
+                );
+            } else {
+                fish.digestion = None;
+            }
         }
         for bubble in &mut self.bubbles {
             bubble.age += dt.max(0.);
@@ -2798,7 +2812,7 @@ impl World {
                     && physics::can_access_food(f, p, &connected)
                     && physics::can_eat(f, s, p, 14.)
                 {
-                    f.eat_pellet();
+                    physics::consume(f, p);
                     false
                 } else {
                     true
@@ -3125,6 +3139,7 @@ mod tests {
         assert!(w.fish[0].screen_y <= 650.);
         assert!(w.fish[0].vy <= 0.);
         w.food.push(Food {
+            dropping: false,
             id: 0,
             x: 500.,
             y: 660.,
@@ -4691,6 +4706,46 @@ mod tests {
         assert!(w.food.iter().any(|food| food.owner_window_id == Some(10)));
         w.sync_pools(vec![], w.pools[0].bounds);
         assert!(w.food.iter().all(|food| food.owner_window_id.is_none()));
+    }
+
+    #[test]
+    fn only_fed_fish_produce_droppings_and_only_bottom_dwellers_recycle_them() {
+        let mut w = world();
+        w.fish.truncate(1);
+        let f = &mut w.fish[0];
+        f.species_id = 1;
+        f.hunger = 10.;
+        f.screen_x = 400.;
+        f.screen_y = 300.;
+        f.vx = 0.;
+        f.vy = 0.;
+        let step = |w: &mut World| w.step(0., 12, (-1000., -1000.));
+        step(&mut w);
+        assert!(w.fish[0].digestion.is_none());
+        w.fish[0].hunger = 60.;
+        w.feed(400., 300.);
+        step(&mut w);
+        assert!(w.food.is_empty());
+        let delay = w.fish[0].digestion.unwrap();
+        assert!((5.0..=17.).contains(&delay));
+        for _ in 0..180 {
+            w.step(0.1, 12, (-1000., -1000.));
+        }
+        assert_eq!(w.food.len(), 1);
+        assert!(w.food[0].dropping);
+        w.advance_food(35.);
+        assert_eq!(w.food[0].y, 697.);
+        w.fish[0].screen_x = w.food[0].x;
+        w.fish[0].screen_y = 697.;
+        w.fish[0].hunger = 60.;
+        step(&mut w);
+        assert_eq!(w.fish[0].target_food_id, None);
+        assert_eq!(w.food.len(), 1);
+        w.fish[0].species_id = 24;
+        step(&mut w);
+        assert!(w.food.is_empty());
+        assert_eq!(w.fish[0].hunger, 10.);
+        assert!(w.fish[0].digestion.is_none());
     }
 
     #[test]

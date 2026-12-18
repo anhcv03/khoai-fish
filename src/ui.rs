@@ -171,7 +171,11 @@ const TEXT: &[(&str, &str)] = &[
     ("Enable feeding", "Bật cho ăn"),
     ("Enable bubbles", "Bật bong bóng"),
     ("Eject fish on resize", "Đẩy cá ra khi đổi cỡ"),
-    ("Start with session", "Khởi động cùng phiên"),
+    if cfg!(windows) {
+        ("Start aquarium with Windows", "Khởi động bể cá cùng Windows")
+    } else {
+        ("Start with session", "Khởi động cùng phiên")
+    },
     ("Check for updates", "Kiểm tra cập nhật"),
     ("Save & Apply", "Lưu & Áp dụng"),
     ("Saved to", "Đã lưu vào"),
@@ -716,6 +720,7 @@ impl AquariumSandbox {
                     dwell_timer: 0.0,
                     facing_left: angle.cos() < 0.0,
                     visual_phase: self.rng.gen_range(0.0..10.0),
+                    digestion: None,
                     hunt: Default::default(),
                     startle_remaining: 0.,
                     flare_timer: 0.0,
@@ -741,6 +746,7 @@ impl AquariumSandbox {
         for _ in 0..6 {
             let (vx, vy) = physics::food_burst_velocity(&mut self.rng);
             self.food.push(Food {
+                dropping: false,
                 id: self.next_food_id,
                 x,
                 y,
@@ -777,10 +783,13 @@ impl AquariumSandbox {
             bounds,
             is_minimized: false,
         };
+        for fish in &mut self.fish {
+            fish.advance_metabolism(dt);
+            physics::digest(fish, dt, &mut self.food, &mut self.next_food_id, 120);
+        }
         let peers = self.fish.clone();
         for fish in &mut self.fish {
             let item = &species[fish.species_id];
-            fish.advance_metabolism(dt);
             physics::steer(
                 fish,
                 &runtime[fish.species_id],
@@ -814,7 +823,7 @@ impl AquariumSandbox {
                 fish.target_food_id == Some(food.id)
                     && physics::can_eat(fish, &runtime[fish.species_id], food, 12.)
             }) {
-                fish.eat_pellet();
+                physics::consume(fish, food);
                 return false;
             }
             true
@@ -886,6 +895,12 @@ impl FishUi {
             std::fs::create_dir_all(daemon::state_dir()?)?;
         }
         let config = config::load_or_create(&path)?;
+        #[cfg(windows)]
+        let config = {
+            let mut config = config;
+            config.autostart = windows_startup_enabled()?;
+            config
+        };
         let status = match config::take_notice(&path) {
             Ok(Some(ConfigNotice::Migrated)) => Some(Status::Migrated),
             Ok(Some(ConfigNotice::BackedUp(backup))) => Some(Status::BackedUp(backup)),
@@ -1173,7 +1188,11 @@ impl FishUi {
             painter.circle_filled(
                 rect.min + egui::vec2(food.x, food.y),
                 2.5,
-                egui::Color32::from_rgb(255, 203, 115),
+                if food.dropping {
+                    egui::Color32::from_rgb(166, 109, 63)
+                } else {
+                    egui::Color32::from_rgb(255, 203, 115)
+                },
             );
         }
         let mut hovered = None;
@@ -1552,6 +1571,8 @@ impl FishUi {
             self.config.paused = persisted.paused;
         }
         config::save_atomic(&self.path, &self.config)?;
+        #[cfg(windows)]
+        sync_autostart(self.config.autostart)?;
         self.status = Some(Status::Saved);
         Ok(())
     }
@@ -1965,30 +1986,80 @@ fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(windows)]
+fn startup_folder() -> std::io::Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("APPDATA").ok_or_else(|| std::io::Error::other("APPDATA is not set"))?,
+    )
+    .join("Microsoft/Windows/Start Menu/Programs/Startup"))
+}
+
+#[cfg(windows)]
+fn startup_key() -> (Vec<u16>, Vec<u16>) {
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    (
+        wide(r"Software\Microsoft\Windows\CurrentVersion\Run"),
+        wide("khoai-fish"),
+    )
+}
+
+#[cfg(windows)]
+fn windows_startup_enabled() -> std::io::Result<bool> {
+    use windows_sys::Win32::System::Registry::*;
+    let (key, name) = startup_key();
+    let mut bytes = 0;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut bytes,
+        )
+    };
+    match status {
+        0 => Ok(true),
+        2 => {
+            let folder = startup_folder()?;
+            Ok(folder.join("khoai-fish.bat").is_file() || folder.join("khoai-fish.cmd").is_file())
+        }
+        _ => Err(std::io::Error::from_raw_os_error(status as i32)),
+    }
+}
+
+#[cfg(windows)]
 fn sync_autostart(enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let startup = PathBuf::from(std::env::var_os("APPDATA").ok_or("APPDATA is not set")?)
-        .join("Microsoft/Windows/Start Menu/Programs/Startup");
-    let script = startup.join("khoai-fish.bat");
-    remove_if_present(&startup.join("khoai-fish.cmd"))?;
-    if enabled {
-        std::fs::create_dir_all(&startup)?;
-        std::fs::create_dir_all(
-            config::config_path()?
-                .parent()
-                .ok_or("Invalid config path")?,
-        )?;
-        std::fs::create_dir_all(daemon::state_dir()?)?;
+    use windows_sys::Win32::System::Registry::*;
+    let (key, name) = startup_key();
+    let status = if enabled {
         let daemon = daemon::binary_path()?;
-        std::fs::write(
-            script,
-            format!(
-                "@echo off\r\nstart \"\" \"{}\" --daemon\r\n",
-                daemon.display().to_string().replace('%', "%%")
-            ),
-        )?;
-    } else if script.exists() {
-        std::fs::remove_file(script)?;
+        let path = daemon.to_str().ok_or("Invalid executable path")?;
+        let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+        let value: Vec<u16> = format!("\"{}\" --daemon", path)
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            )
+        }
+    } else {
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) }
+    };
+    if status != 0 && (enabled || status != 2) {
+        return Err(std::io::Error::from_raw_os_error(status as i32).into());
+    }
+    let folder = startup_folder()?;
+    for old in ["khoai-fish.bat", "khoai-fish.cmd"] {
+        remove_if_present(&folder.join(old))?;
     }
     Ok(())
 }
@@ -2125,6 +2196,30 @@ mod tests {
     }
 
     #[test]
+    fn preview_droppings_sink_and_are_ignored_by_swimmers() {
+        let mut item = config::SpeciesConfig::default();
+        item.count = 1;
+        let species = [item];
+        let runtime = [species[0].to_runtime(0)];
+        let size = egui::vec2(500., 300.);
+        let mut tank = AquariumSandbox::new();
+        tank.sync(&species, 0, size);
+        let f = &mut tank.fish[0];
+        f.hunger = 10.;
+        f.screen_x = 200.;
+        f.screen_y = 100.;
+        f.digestion = Some(0.01);
+        tank.last_step -= Duration::from_millis(50);
+        tank.step(&species, &runtime, 260., size);
+        assert!(tank.food[0].dropping);
+        tank.fish[0].hunger = 100.;
+        tank.last_step -= Duration::from_millis(50);
+        tank.step(&species, &runtime, 260., size);
+        assert!(tank.food[0].y > 106.);
+        assert!(tank.fish[0].target_food_id.is_none());
+    }
+
+    #[test]
     fn preview_floor_animals_collect_corner_pellets() {
         use khoai_fish::core::sprite::natural::{floor_size, reef_species};
         for stock in reef_species().iter().filter(|s| floor_size(s).is_some()) {
@@ -2137,6 +2232,7 @@ mod tests {
             tank.sync(&species, 0, size);
             tank.fish[0].screen_x = 110.;
             tank.food.push(Food {
+                dropping: false,
                 id: 1,
                 x: 12.,
                 y: 272.,
@@ -2175,6 +2271,7 @@ mod tests {
         sandbox.fish[0].screen_x = 50.0;
         sandbox.fish[0].screen_y = 50.0;
         sandbox.food.push(Food {
+            dropping: false,
             id: 42,
             x: 80.0,
             y: 50.0,

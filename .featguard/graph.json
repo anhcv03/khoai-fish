@@ -94,7 +94,7 @@
     "motion-foraging": {
       "id": "motion-foraging",
       "name": "Fish Motion and Foraging Physics",
-      "description": "Implements persistent individual hunger, appetite-dependent food detection and speed, size-based predator pursuit with rest intervals, school escape responses, variable cruising speeds, click flight, wall avoidance, behavior archetype steering, flocking, cursor avoidance, predictive food pursuit with faster turns and acceleration after a short click response, pellet motion, and normalized migration weighting. Golden seahorses hover near the floor and scarlet hermit crabs walk along it. Pellets sink at 24 pixels per second and both animals collect food beneath them. Desktop and preview swimmers reflect within their projected, grown sprite bounds. Edge food and portals retain reachable simulation anchors while drawing stays inside the work area.",
+      "description": "Implements recycling of droppings by bottom dwellers, persistent individual hunger, appetite-dependent food detection and speed, size-based predator pursuit with rest intervals, school escape responses, variable cruising speeds, click flight, wall avoidance, behavior archetype steering, flocking, cursor avoidance, predictive food pursuit with faster turns and acceleration after a short click response, pellet motion, and normalized migration weighting. Golden seahorses hover near the floor and scarlet hermit crabs walk along it. Pellets sink at 24 pixels per second and both animals collect food beneath them. Desktop and preview swimmers reflect within their projected, grown sprite bounds. Edge food and portals retain reachable simulation anchors while drawing stays inside the work area.",
       "files": [
         "src/core/physics.rs"
       ],
@@ -245,7 +245,7 @@
         "Save Config atomically writes the default config path and hot-reloads the daemon; Pause or Resume persists paused state.",
         "Save and Apply Reset requires explicit UI confirmation before saved fish state is cleared and a new population starts.",
         "Live preview uses the same species motion and sprite calculations as runtime, and update checking and installation progress do not block the egui frame.",
-        "Linux autostart manages the user's XDG autostart entry; Windows autostart manages the user Startup batch file."
+        "Linux autostart manages the user's XDG autostart entry; Windows autostart manages the current user Run entry and removes legacy scripts."
       ]
     },
     "species-visuals": {
@@ -286,9 +286,10 @@
     "windows-backend": {
       "id": "windows-backend",
       "name": "Windows Overlay and Explorer Tracking",
-      "description": "Implements layered Win32 rendering, click-through input, monitor geometry, Explorer and shell icon classification, Z-order scanning, and Desktop watching. Uses natural portraits for stock fish and glyph rendering for customized sprites.",
+      "description": "Implements the Windows tray menu, layered Win32 rendering, click-through input, monitor geometry, Explorer and shell icon classification, Z-order scanning, and Desktop watching. Uses natural portraits for stock fish and glyph rendering for customized sprites.",
       "files": [
-        "src/platform/windows.rs"
+        "src/platform/windows.rs",
+        "src/platform/windows/tray.rs"
       ],
       "dependsOn": [
         "platform-contracts",

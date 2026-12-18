@@ -246,8 +246,50 @@ fn floor_distance(f: &Fish, food: &Food, (id, width, height): (usize, f32, f32))
     (horizontal, vertical)
 }
 
+pub fn consume(f: &mut Fish, food: &Food) {
+    f.eat_pellet();
+    // One pending dropping per full fish. Recycling never schedules another.
+    if !food.dropping && f.appetite() == 0. && f.digestion.is_none() {
+        f.digestion = Some(11. + 6. * sample(f.id, food.id as u32));
+    }
+}
+
+pub fn digest(f: &mut Fish, dt: f32, food: &mut Vec<Food>, next_id: &mut u64, limit: usize) {
+    let Some(left) = f.digestion else {
+        return;
+    };
+    if f.appetite() > 0. {
+        f.digestion = None;
+        return;
+    }
+    if left > dt {
+        f.digestion = Some(left - dt);
+        return;
+    }
+    f.digestion = None;
+    if f.dormant || food.len() >= limit {
+        return;
+    }
+    food.push(Food {
+        dropping: true,
+        id: *next_id,
+        x: f.screen_x,
+        y: f.screen_y + 6.,
+        vx: -f.vx * 0.1,
+        vy: 0.,
+        age: 0.,
+        owner_window_id: (f.owner_window_id != 0).then_some(f.owner_window_id),
+        container_path: f.current_container.clone(),
+    });
+    *next_id = next_id.wrapping_add(1);
+}
+
+fn edible(s: &Species, food: &Food) -> bool {
+    !food.dropping || s.behavior == BehaviorArchetype::BottomDweller
+}
+
 pub fn can_eat(f: &Fish, s: &Species, food: &Food, radius: f32) -> bool {
-    if f.appetite() == 0. {
+    if f.appetite() == 0. || !edible(s, food) {
         return false;
     }
     if let Some((id, w, h)) = super::sprite::natural::floor_size(s) {
@@ -683,7 +725,7 @@ pub fn steer(
                 .food
                 .iter()
                 .filter_map(|food| {
-                    if !can_access_food(f, food, neighbors.tanks) {
+                    if !edible(species, food) || !can_access_food(f, food, neighbors.tanks) {
                         return None;
                     }
                     let bounds = food_bounds(food, neighbors.pools)?;
@@ -1137,6 +1179,7 @@ mod tests {
             dwell_timer: 300.,
             facing_left: false,
             visual_phase: 0.,
+            digestion: None,
             hunt: Default::default(),
             startle_remaining: 0.,
             flare_timer: 0.,
@@ -1226,6 +1269,7 @@ mod tests {
 
     fn pellet(id: u64, x: f32, y: f32, owner: Option<u64>, path: &str) -> Food {
         Food {
+            dropping: false,
             id,
             x,
             y,
@@ -1709,6 +1753,7 @@ mod tests {
         assert!(speeds.iter().copied().fold(f32::INFINITY, f32::min) < 80.);
         assert!(speeds.iter().copied().fold(0., f32::max) > 140.);
         let mut food = Food {
+            dropping: false,
             id: 1,
             x: 100.,
             y: 100.,

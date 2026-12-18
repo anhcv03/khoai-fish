@@ -9,6 +9,7 @@ if (Platform is Linux X11?) then (yes)
 else (Windows)
   :Enable per-monitor DPI awareness;
   :Create layered, transparent, nonactivating overlay;
+  :Register tray icon for settings, pause, resume and exit;
 endif
 repeat
   :Read input and queued file/config events;

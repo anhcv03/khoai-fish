@@ -16,6 +16,7 @@ endif
 :Edit species, active hours, app pools, folders, effects, or autostart;
 if (Save Config?) then (yes)
   :Validate config and write atomically;
+  :Synchronize Windows sign-in startup for the current user;
   :Daemon hot-reloads settings from file watcher;
 endif
 if (Pause or Resume?) then (yes)

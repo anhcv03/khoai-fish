@@ -43,6 +43,7 @@ package "Core domain" {
     growth: Growth
     hunger: f32
     state: FishState
+    digestion: Option<f32>
     hunt: Hunt
     startle_remaining: f32
     habitat_goal: HabitatGoal
@@ -56,7 +57,9 @@ package "Core domain" {
     active_start_hour: u32
     active_end_hour: u32
   }
-  class "Food" as Food
+  class "Food" as Food {
+    dropping: bool
+  }
   class "Bubble" as Bubble
   class "WindowPool" as WindowPool
   class "ScreenWindow" as ScreenWindow

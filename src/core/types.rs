@@ -167,6 +167,7 @@ pub struct Fish {
     pub hunt: Hunt,
     pub growth: Growth,
     pub hunger: f32,
+    pub digestion: Option<f32>,
     pub id: usize,
     pub species_id: usize,
     pub screen_x: f32,
@@ -222,6 +223,7 @@ impl Fish {
 
 #[derive(Debug, Clone)]
 pub struct Food {
+    pub dropping: bool,
     pub id: u64,
     pub x: f32,
     pub y: f32,

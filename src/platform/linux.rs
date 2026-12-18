@@ -1857,7 +1857,7 @@ impl OverlayRenderer for LinuxOverlay {
                     p.x,
                     p.y,
                     b".o*"[i % 3],
-                    0xffffff,
+                    if p.dropping { 0xa66d3f } else { 0xffffff },
                     world.visible_regions(p.owner_window_id.unwrap_or(0)),
                 )?
             } else {
@@ -1865,7 +1865,7 @@ impl OverlayRenderer for LinuxOverlay {
                     p.x,
                     p.y,
                     b".o*"[i % 3],
-                    0xffffff,
+                    if p.dropping { 0xa66d3f } else { 0xffffff },
                     world.visible_regions(p.owner_window_id.unwrap_or(0)),
                 )?
             };

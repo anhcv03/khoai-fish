@@ -566,9 +566,24 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
         }
         let elapsed = start.duration_since(previous).as_secs_f32();
         previous = start;
+        overlay.tray_vietnamese = app_config.language == "vi";
         let input = overlay.input()?;
         if input.quit {
             break;
+        }
+        if std::mem::take(&mut overlay.tray_toggle) {
+            let result = config::load_or_create(&config_path).and_then(|mut saved| {
+                saved.paused = !app_config.paused;
+                config::save_atomic(&config_path, &saved)?;
+                Ok(saved.paused)
+            });
+            match result {
+                Ok(paused) => {
+                    app_config.paused = paused;
+                    overlay.set_paused(paused);
+                }
+                Err(error) => eprintln!("khoai-fish: pause failed: {error}"),
+            }
         }
         world.set_desktop_work_rect(overlay.desktop_work_rect());
         if app_config.paused {

@@ -25,6 +25,12 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 
+[Tasks]
+Name: "startup"; Description: "Start aquarium when I sign in to Windows"; Flags: unchecked; Check: IsFreshInstall
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "khoai-fish"; ValueData: """{app}\khoai-fish.exe"" --daemon"; Tasks: startup
+
 [Files]
 Source: "..\..\target\release\khoai-fish.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\khoai-fish-ui.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -41,7 +47,20 @@ Filename: "{app}\khoai-fish-ui.exe"; Flags: nowait
 [UninstallDelete]
 Type: files; Name: "{userstartup}\khoai-fish.bat"
 
+Type: files; Name: "{userstartup}\khoai-fish.cmd"
+
 [Code]
+function IsFreshInstall: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\khoai-fish.exe'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'khoai-fish');
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Overlay: HWND;

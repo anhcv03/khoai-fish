@@ -55,6 +55,7 @@ use windows_sys::Win32::{
     },
 };
 
+mod tray;
 pub const OVERLAY_CLASS: &str = "KhoaiFishOverlay";
 const MASK_SIZE: i32 = 96;
 
@@ -381,6 +382,9 @@ unsafe extern "system" fn window_proc(
     wparam: usize,
     lparam: isize,
 ) -> isize {
+    if tray::message(hwnd, message, lparam) {
+        return 0;
+    }
     match message {
         WM_NCHITTEST => HTTRANSPARENT as isize,
         WM_QUERYENDSESSION => {
@@ -532,6 +536,8 @@ pub struct WindowsOverlay {
     raw_mouse: bool,
     mouse_down: bool,
     paused: bool,
+    pub tray_toggle: bool,
+    pub tray_vietnamese: bool,
     shown: bool,
     allowed: Vec<AllowedAppClass>,
     shell_labels: HashMap<String, PathBuf>,
@@ -580,6 +586,7 @@ impl WindowsOverlay {
             if hwnd.is_null() {
                 return Err(last_error());
             }
+            tray::icon(hwnd, true);
             // Receive short clicks even between frames. Leave normal mouse delivery intact.
             let mouse = RAWINPUTDEVICE {
                 usUsagePage: 1,
@@ -604,6 +611,8 @@ impl WindowsOverlay {
                 raw_mouse,
                 mouse_down: false,
                 paused: false,
+                tray_toggle: false,
+                tray_vietnamese: false,
                 shown: false,
                 allowed: Vec::new(),
                 shell_labels: HashMap::new(),
@@ -976,6 +985,27 @@ impl OverlayRenderer for WindowsOverlay {
                     input.quit = true;
                     break;
                 }
+                if message.message == tray::ACTION && message.hwnd == self.hwnd {
+                    let action = if message.wParam == 0 {
+                        tray::menu(self.hwnd, self.paused, self.tray_vietnamese)
+                    } else {
+                        message.wParam
+                    };
+                    match action {
+                        tray::SETTINGS => {
+                            if let Err(e) = tray::open_settings() {
+                                eprintln!("khoai-fish: {e}");
+                            }
+                        }
+                        tray::PAUSE => self.tray_toggle = true,
+                        tray::EXIT => {
+                            input.quit = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
                 if self.raw_mouse && message.message == WM_INPUT {
                     let mut raw: RAWINPUT = zeroed();
                     let mut size = size_of::<RAWINPUT>() as u32;
@@ -1052,7 +1082,11 @@ impl OverlayRenderer for WindowsOverlay {
                 food.x,
                 food.y,
                 3,
-                [255, 197, 83, 230],
+                if food.dropping {
+                    [166, 109, 63, 230]
+                } else {
+                    [255, 197, 83, 230]
+                },
                 world.visible_regions(food.owner_window_id.unwrap_or(0)),
                 false,
             );
@@ -1121,6 +1155,7 @@ impl OverlayRenderer for WindowsOverlay {
 impl Drop for WindowsOverlay {
     fn drop(&mut self) {
         unsafe {
+            tray::icon(self.hwnd, false);
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             for font in self.fonts.values() {
                 DeleteObject(*font);

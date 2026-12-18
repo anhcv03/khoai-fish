@@ -75,7 +75,9 @@ In the settings UI, **Check for updates** shows the latest release and enables *
 
 ### Windows
 
-Run `khoai-fish-setup.exe` to install both binaries under `%LOCALAPPDATA%\khoai-fish` without an administrator prompt. Setup creates Start Menu and Desktop shortcuts and launches the aquarium and settings UI. **Start with session** creates or removes `khoai-fish.bat` in the Windows Startup folder.
+Run `khoai-fish-setup.exe` to install both binaries under `%LOCALAPPDATA%\khoai-fish` without an administrator prompt. Setup creates Start Menu and Desktop shortcuts and launches the aquarium and settings UI. On a fresh install you can opt into automatic startup at sign-in. To change it later, open **System & Updates**, toggle **Start aquarium with Windows**, and click **Save Config**. This updates the current user's Windows Run entry and removes older Startup scripts without resetting your aquarium.
+
+Left-click the Windows tray icon to open settings. Right-click for **Settings**, **Pause** or **Resume**, and **Exit**. Exit saves the aquarium and stops it for this session. The icon stays available while paused.
 
 **Update Now** downloads and runs the latest installer silently, then restarts the aquarium and UI. Windows daemon mode tracks visible Explorer windows and desktop icons when accessible, and watches the Desktop and configuration file for changes.
 
@@ -237,6 +239,8 @@ A left-click within 120 pixels startles nearby fish for 0.32 seconds, even when 
 Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Windows uses the mouse event position for feeding, with frame polling as a fallback. Desktop clicks work even when another app retains keyboard focus. Only windows above the Explorer desktop can obscure the wallpaper.
 
 **Hunger** ranges from 0 (full) to 100 (very hungry). Fish start with different appetites. Each pellet lowers the eater’s hunger by 50 points, and hunger rises by one point every two seconds of simulation. Below 30, fish ignore food even on contact. From 30 to 75, they notice food farther away and swim faster toward it. At 75 and above they use their full detection range and sprint speed. Hunger survives restarts and settings reloads. Hover over a fish in the live preview to see that preview fish’s hunger.
+
+**Bottom feeding.** A pellet that brings hunger below 30 can produce one small brown dropping 5–17 seconds later if the fish is still full. Droppings sink like pellets. Only species with the Bottom dweller behavior can eat them, including the seahorse and hermit crab. They satisfy hunger and contribute to growth. Eating a dropping never generates another.
 
 **Growth.** Each pellet a fish eats adds 5% of its configured size over two seconds of simulation time. Extra meals queue up to a total increase of 50%. Growth belongs to the individual fish and survives a desktop aquarium restart. The live preview has its own temporary population. Use **Save Config** to keep your fish. **Save & Apply (Reset)** starts a new population at base size.
 
