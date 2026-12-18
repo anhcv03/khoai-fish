@@ -247,6 +247,9 @@ fn floor_distance(f: &Fish, food: &Food, (id, width, height): (usize, f32, f32))
 }
 
 pub fn can_eat(f: &Fish, s: &Species, food: &Food, radius: f32) -> bool {
+    if f.appetite() == 0. {
+        return false;
+    }
     if let Some((id, w, h)) = super::sprite::natural::floor_size(s) {
         let g = f.growth.factor();
         let (x, y) = floor_distance(f, food, (id, w * g, h * g));
@@ -671,7 +674,10 @@ pub fn steer(
     } else {
         (0., 0., false)
     };
-    let target = (f.habitat_goal == HabitatGoal::Stay)
+    let appetite = f.appetite();
+    let food_smell_radius = food_smell_radius * appetite;
+    let pursuit_speed = speed * appetite;
+    let target = (appetite > 0. && f.habitat_goal == HabitatGoal::Stay)
         .then(|| {
             neighbors
                 .food
@@ -693,7 +699,7 @@ pub fn steer(
                     if distance > food_smell_radius {
                         return None;
                     }
-                    let (aim, _) = food_intercept(f, food, bounds, speed)?;
+                    let (aim, _) = food_intercept(f, food, bounds, pursuit_speed)?;
                     Some((food, distance, aim))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -730,7 +736,7 @@ pub fn steer(
         let desired = if fleeing {
             dx.signum() * speed * 1.8
         } else if let Some((food, _, _)) = target {
-            (food.x - f.screen_x).clamp(-1., 1.) * speed * 3.5
+            (food.x - f.screen_x).clamp(-1., 1.) * pursuit_speed * 3.5
         } else {
             direction * pace * speed * 1.5 * cruise(f)
         };
@@ -786,7 +792,8 @@ pub fn steer(
             };
             // Brake on approach so the minimum turn radius stays smaller
             // than the remaining distance, even for fast fish near walls.
-            let sprint = forage_speed(speed, ratio).min(distance.max(10.) * CHASE_TURN_RATE * 0.65);
+            let sprint =
+                forage_speed(pursuit_speed, ratio).min(distance.max(10.) * CHASE_TURN_RATE * 0.65);
             (heading.0 * sprint, heading.1 * sprint)
         })
     } else {
@@ -1139,6 +1146,7 @@ mod tests {
             was_active: false,
             decision_delay: None,
             growth: Default::default(),
+            hunger: 100.,
         }
     }
 

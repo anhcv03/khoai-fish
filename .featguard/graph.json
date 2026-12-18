@@ -94,7 +94,7 @@
     "motion-foraging": {
       "id": "motion-foraging",
       "name": "Fish Motion and Foraging Physics",
-      "description": "Implements size-based predator pursuit with rest intervals, school escape responses, variable cruising speeds, click flight, wall avoidance, behavior archetype steering, flocking, cursor avoidance, predictive food pursuit with faster turns and acceleration after a short click response, pellet motion, and normalized migration weighting. Golden seahorses hover near the floor and scarlet hermit crabs walk along it. Pellets sink at 24 pixels per second and both animals collect food beneath them. Desktop and preview swimmers reflect within their projected, grown sprite bounds. Edge food and portals retain reachable simulation anchors while drawing stays inside the work area.",
+      "description": "Implements persistent individual hunger, appetite-dependent food detection and speed, size-based predator pursuit with rest intervals, school escape responses, variable cruising speeds, click flight, wall avoidance, behavior archetype steering, flocking, cursor avoidance, predictive food pursuit with faster turns and acceleration after a short click response, pellet motion, and normalized migration weighting. Golden seahorses hover near the floor and scarlet hermit crabs walk along it. Pellets sink at 24 pixels per second and both animals collect food beneath them. Desktop and preview swimmers reflect within their projected, grown sprite bounds. Edge food and portals retain reachable simulation anchors while drawing stays inside the work area.",
       "files": [
         "src/core/physics.rs"
       ],

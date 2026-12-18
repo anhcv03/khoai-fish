@@ -25,6 +25,7 @@ repeat
   :Vary individual cruising speed and steer inward near walls;
   :Reflect desktop swimmers within their grown, rotated sprite bounds;
   :Apply pending growth at 5% per two seconds up to 150% of base size;
+  :Increase individual hunger by 0.5 per second up to 100;
   :Clip food and bubbles to exposed regions;
   :Use the full work area for Windows desktop fish when enabled, otherwise clip to exposed regions;
   if (Windows and unmodified stock sprite?) then (yes)

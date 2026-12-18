@@ -29,6 +29,7 @@ enum Key {
     AllSpecies,
     ClearFood,
     FeedHint,
+    Hunger,
     CloseUp,
     GlyphHint,
     Appearance,
@@ -125,7 +126,8 @@ const TEXT: &[(&str, &str)] = &[
     ("Selected species", "Loài đang chọn"),
     ("Full tank", "Toàn bể"),
     ("Clear food", "Xóa thức ăn"),
-    ("Click inside tank to drop food", "Nhấp vào bể để thả thức ăn"),
+    ("Click to feed. Hover over a fish to see its hunger.", "Nhấp để cho ăn. Di chuột lên cá để xem độ đói."),
+    ("Hunger", "Độ đói"),
     ("Close-up", "Cận cảnh"),
     ("Edit a symbol to use custom glyphs and colors.", "Đổi ký tự để dùng hình và màu tùy chỉnh."),
     ("Appearance", "Ngoại hình"),
@@ -723,6 +725,7 @@ impl AquariumSandbox {
                     was_active: true,
                     decision_delay: None,
                     growth: Default::default(),
+                    hunger: Fish::initial_hunger(index * 1001 + ordinal),
                 });
             }
         }
@@ -777,7 +780,7 @@ impl AquariumSandbox {
         let peers = self.fish.clone();
         for fish in &mut self.fish {
             let item = &species[fish.species_id];
-            fish.growth.advance(dt);
+            fish.advance_metabolism(dt);
             physics::steer(
                 fish,
                 &runtime[fish.species_id],
@@ -811,7 +814,7 @@ impl AquariumSandbox {
                 fish.target_food_id == Some(food.id)
                     && physics::can_eat(fish, &runtime[fish.species_id], food, 12.)
             }) {
-                fish.growth.eat();
+                fish.eat_pellet();
                 return false;
             }
             true
@@ -1173,6 +1176,8 @@ impl FishUi {
                 egui::Color32::from_rgb(255, 203, 115),
             );
         }
+        let mut hovered = None;
+        let mut nearest = f32::INFINITY;
         for fish in &self.sandbox.fish {
             if self.sandbox.smell_hint_until > Instant::now() && fish.species_id == self.selected {
                 let radius = self.config.species[fish.species_id]
@@ -1193,6 +1198,15 @@ impl FishUi {
                 &runtime[fish.species_id],
                 AquariumSandbox::bounds(size),
             );
+            if let Some(pointer) = response.hover_pos() {
+                let distance = pointer.distance(rect.min + egui::vec2(pose.x, pose.y));
+                if distance < nearest
+                    && distance <= 46. * runtime[fish.species_id].visual_scale * pose.growth
+                {
+                    nearest = distance;
+                    hovered = Some(fish);
+                }
+            }
             paint_preview_fish(
                 &painter,
                 rect.min,
@@ -1201,6 +1215,14 @@ impl FishUi {
                 &runtime[fish.species_id],
                 1.0,
             );
+        }
+        if let Some(fish) = hovered {
+            response.on_hover_text_at_pointer(format!(
+                "{} · {} {:.0}/100",
+                runtime[fish.species_id].name,
+                t.tr(Key::Hunger),
+                fish.hunger
+            ));
         }
         ui.ctx().request_repaint_after(Duration::from_millis(50));
     }
@@ -2181,6 +2203,7 @@ mod tests {
         sandbox.step(&species, &runtime, 20., size);
         assert!(sandbox.fish[0].growth.factor() > 1.);
         assert_eq!(sandbox.fish[1].growth.factor(), 1.);
+        assert!((sandbox.fish[0].hunger - 50.).abs() < 0.1);
     }
 
     #[test]

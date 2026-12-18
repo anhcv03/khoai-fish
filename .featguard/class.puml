@@ -37,9 +37,11 @@ package "Core domain" {
   }
   class "FishResidence" as FishResidence {
     growth: Growth
+    hunger: f32
   }
   class "Fish" as Fish {
     growth: Growth
+    hunger: f32
     state: FishState
     hunt: Hunt
     startle_remaining: f32

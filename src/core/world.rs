@@ -36,6 +36,8 @@ struct OffscreenState {
 #[derive(Serialize, Deserialize)]
 struct FishResidence {
     #[serde(default)]
+    hunger: Option<f32>,
+    #[serde(default)]
     growth: Growth,
     id: usize,
     species_id: usize,
@@ -723,7 +725,7 @@ pub struct World {
     desktop_unseen_duration: f32,
     desktop_work_rect: Rect,
     saved_containers: Vec<PathBuf>,
-    saved_pose_and_growth: Vec<(f32, f32, Growth)>,
+    saved_fish_state: Vec<(f32, f32, Growth, f32)>,
 }
 impl World {
     pub fn mark_process_start() {
@@ -855,6 +857,7 @@ impl World {
                     was_active: false,
                     decision_delay: None,
                     growth: Default::default(),
+                    hunger: Fish::initial_hunger(id),
                 }
             })
             .collect();
@@ -911,7 +914,7 @@ impl World {
             desktop_unseen_duration: 0.,
             desktop_work_rect: bounds,
             saved_containers: Vec::new(),
-            saved_pose_and_growth: Vec::new(),
+            saved_fish_state: Vec::new(),
         })
     }
     pub fn restore_state(&mut self, path: &Path) -> Result<bool, Box<dyn std::error::Error>> {
@@ -948,7 +951,7 @@ impl World {
             .iter()
             .map(|saved| saved.current_container.clone())
             .collect();
-        self.saved_pose_and_growth = state
+        self.saved_fish_state = state
             .fish
             .iter()
             .map(|saved| {
@@ -956,11 +959,16 @@ impl World {
                     saved.screen_x.unwrap_or(f32::NAN),
                     saved.screen_y.unwrap_or(f32::NAN),
                     saved.growth,
+                    saved.hunger.unwrap_or(f32::NAN),
                 )
             })
             .collect();
         for (fish, saved) in self.fish.iter_mut().zip(state.fish) {
             fish.growth = saved.growth;
+            fish.hunger = saved
+                .hunger
+                .unwrap_or_else(|| Fish::initial_hunger(fish.id))
+                .clamp(0., 100.);
             let saved_position = saved
                 .screen_x
                 .zip(saved.screen_y)
@@ -1050,12 +1058,14 @@ impl World {
                 .iter()
                 .zip(&self.fish)
                 .all(|(saved, fish)| saved == &fish.current_container)
-            && self.saved_pose_and_growth.len() == self.fish.len()
+            && self.saved_fish_state.len() == self.fish.len()
             && self
-                .saved_pose_and_growth
+                .saved_fish_state
                 .iter()
                 .zip(&self.fish)
-                .all(|(saved, fish)| *saved == (fish.screen_x, fish.screen_y, fish.growth))
+                .all(|(saved, fish)| {
+                    *saved == (fish.screen_x, fish.screen_y, fish.growth, fish.hunger)
+                })
             && !self.usage_dirty
         {
             return Ok(false);
@@ -1073,10 +1083,10 @@ impl World {
             .iter()
             .map(|fish| fish.current_container.clone())
             .collect();
-        self.saved_pose_and_growth = self
+        self.saved_fish_state = self
             .fish
             .iter()
-            .map(|fish| (fish.screen_x, fish.screen_y, fish.growth))
+            .map(|fish| (fish.screen_x, fish.screen_y, fish.growth, fish.hunger))
             .collect();
         self.usage_dirty = false;
         Ok(())
@@ -1089,6 +1099,7 @@ impl World {
                 .iter()
                 .map(|fish| FishResidence {
                     growth: fish.growth,
+                    hunger: Some(fish.hunger),
                     id: fish.id,
                     species_id: fish.species_id,
                     current_container: fish.current_container.clone(),
@@ -1162,6 +1173,7 @@ impl World {
         for (fish, previous) in self.fish.iter_mut().zip(&old.fish) {
             if (fish.id, fish.species_id) == (previous.id, previous.species_id) {
                 fish.growth = previous.growth;
+                fish.hunger = previous.hunger;
             }
         }
         self.last_visited_unix_secs = old.last_visited_unix_secs.clone();
@@ -2347,7 +2359,7 @@ impl World {
         let decisions = self.schedule_bayesian_decisions(dt, hour, rng);
         self.advance_offscreen_with_decisions(dt, hour, &decisions, rng);
         for fish in &mut self.fish {
-            fish.growth.advance(dt);
+            fish.advance_metabolism(dt);
         }
         for bubble in &mut self.bubbles {
             bubble.age += dt.max(0.);
@@ -2786,7 +2798,7 @@ impl World {
                     && physics::can_access_food(f, p, &connected)
                     && physics::can_eat(f, s, p, 14.)
                 {
-                    f.growth.eat();
+                    f.eat_pellet();
                     false
                 } else {
                     true
@@ -4413,6 +4425,41 @@ mod tests {
     }
 
     #[test]
+    fn hunger_controls_food_range_speed_and_meals() {
+        let approach = |hunger: f32, distance: f32| {
+            let mut w = world();
+            w.fish.truncate(1);
+            let f = &mut w.fish[0];
+            f.species_id = 1;
+            f.hunger = hunger;
+            (f.screen_x, f.screen_y) = (300., 300.);
+            (f.vx, f.vy) = (0., 0.);
+            w.feed(300. + distance, 300.);
+            w.food[0].vx = 0.;
+            w.food[0].vy = 0.;
+            w.step(0.1, 12, (-1000., -1000.));
+            w
+        };
+        let mut full = approach(0., 0.);
+        assert_eq!(full.food.len(), 1);
+        assert_eq!(full.fish[0].target_food_id, None);
+        assert_eq!(full.fish[0].growth, Growth::default());
+        full.fish[0].advance_metabolism(60.);
+        full.step(0., 12, (-1000., -1000.));
+        assert!(full.food.is_empty());
+        assert_eq!(full.fish[0].hunger, 0.);
+        assert_eq!(approach(40., 200.).fish[0].target_food_id, None);
+        assert_eq!(approach(100., 200.).fish[0].state, FishState::SeekFood);
+        let speed = |hunger| {
+            let w = approach(hunger, 80.);
+            let fish = &w.fish[0];
+            assert_eq!(fish.state, FishState::SeekFood);
+            fish.vx.hypot(fish.vy)
+        };
+        assert!(speed(100.) > speed(40.));
+    }
+
+    #[test]
     fn minnow_rushes_to_sinking_food_with_cursor_parked() {
         for fps in [10, 30, 50, 60] {
             for (distance, vx) in [(200., 30.), (200., -30.), (70., 30.), (0., 30.)] {
@@ -4706,23 +4753,29 @@ mod tests {
         ));
         let mut w = world();
         w.save_state(&path).unwrap();
-        w.fish[0].growth.eat();
+        w.fish[0].hunger = 65.;
+        assert!(w.save_state_if_changed(&path).unwrap());
+        w.fish[0].eat_pellet();
         w.fish[0].growth.advance(1.);
         assert!(w.save_state_if_changed(&path).unwrap());
         assert!(!w.save_state_if_changed(&path).unwrap());
         let mut restored = world();
         assert!(restored.restore_state(&path).unwrap());
+        assert_eq!(restored.fish[0].hunger, 15.);
         assert_eq!(restored.fish[0].growth.factor(), 1.025);
         let mut replacement = world();
         replacement.inherit_usage(&restored);
+        assert_eq!(replacement.fish[0].hunger, 15.);
         replacement.fish[0].growth.advance(1.);
         assert_eq!(replacement.fish[0].growth.factor(), 1.05);
         let mut legacy = serde_json::to_value(w.population_state()).unwrap();
         for entry in legacy["fish"].as_array_mut().unwrap() {
+            entry.as_object_mut().unwrap().remove("hunger");
             entry.as_object_mut().unwrap().remove("growth");
         }
         fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
         assert!(restored.restore_state(&path).unwrap());
+        assert_eq!(restored.fish[0].hunger, Fish::initial_hunger(0));
         assert_eq!(restored.fish[0].growth, Growth::default());
         fs::remove_file(path).unwrap();
     }

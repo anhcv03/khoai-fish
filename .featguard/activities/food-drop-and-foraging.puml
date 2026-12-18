@@ -17,7 +17,7 @@ else (no)
 endif
 repeat
   :Damp burst velocity and sink pellets at 24 pixels per second until they settle on the pool floor;
-  :Find food reachable through connected window chain;
+  :Skip food below 30 hunger and scale detection range and pursuit speed with appetite;
   if (Golden seahorse or scarlet hermit crab?) then (yes)
     :Track the tank floor and pursue pellets from belly height down to the floor;
   endif
@@ -25,7 +25,7 @@ repeat
     :Use curved scent heading and bounded inertial steering;
     :After the click flinch, prioritize food over cursor avoidance and sprint toward the predicted pellet position;
     if (Fish reaches pellet?) then (yes)
-      :Remove pellet and queue growth for its eater only;
+      :Remove pellet, reduce hunger by 50 and queue growth for its eater only;
     endif
   endif
   :Remove pellets after 120 seconds or pool closure;

@@ -166,6 +166,7 @@ pub enum Hunt {
 pub struct Fish {
     pub hunt: Hunt,
     pub growth: Growth,
+    pub hunger: f32,
     pub id: usize,
     pub species_id: usize,
     pub screen_x: f32,
@@ -191,6 +192,34 @@ pub struct Fish {
     pub was_active: bool,
     pub decision_delay: Option<f32>,
 }
+impl Fish {
+    // Stagger appetites without consuming the simulation's random stream.
+    pub fn initial_hunger(id: usize) -> f32 {
+        100. - (id.wrapping_mul(37) % 81) as f32
+    }
+
+    pub fn advance_metabolism(&mut self, dt: f32) {
+        self.growth.advance(dt);
+        self.hunger = (self.hunger + dt.max(0.) * 0.5).clamp(0., 100.);
+    }
+
+    // Zero means full. At 75 points the fish uses its entire scent range
+    // and normal sprint speed. Interest rises smoothly in between.
+    pub fn appetite(&self) -> f32 {
+        if self.hunger < 30. {
+            0.
+        } else {
+            0.35 + 0.65 * ((self.hunger - 30.) / 45.).min(1.)
+        }
+    }
+
+    pub fn eat_pellet(&mut self) {
+        self.hunger = (self.hunger - 50.).max(0.);
+        self.growth.eat();
+        self.target_food_id = None;
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Food {
     pub id: u64,
