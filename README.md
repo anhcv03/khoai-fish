@@ -31,7 +31,7 @@
 
 | Area | What it does |
 | --- | --- |
-| Desktop aquarium | Uses a full-monitor transparent overlay that reaches the top screen edge; the visible swim area stays above the bottom taskbar or dock. |
+| Desktop aquarium | The transparent overlay spans the primary monitor. Windows fish stay inside the work area and Linux fish swim above the bottom dock. |
 | Feeding | Click to release radial food bursts; fish detect nearby pellets and pursue them with accelerating, curved motion. |
 | Folder and app migration | Fish move among the Desktop, folders, and allowed app windows using a normalized posterior model and species active hours. |
 | Species | Ships 24 species with five archetypes, local-hour schedules, Unicode sprites, directional heads, and per-part RGBA colors. |
@@ -198,7 +198,7 @@ cargo test platform::linux::tests -- --ignored --test-threads=1
 | `src/ui.rs` | `eframe`/`egui` GUI with `rfd` folder selection. |
 | `src/main.rs` | GUI/daemon dispatch, platform event loops, file watching, config reload, simulation steps, and state saves. |
 
-The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork.bottom` for its swim floor, Per-Monitor DPI awareness, and transparent hit testing. On Windows, desktop fish swim over application windows by default. Clear **Show desktop fish over windows** in **System & Updates** and save to restrict them to exposed desktop areas. Feeding still requires exposed background. Linux keeps desktop clipping.
+The overlay spans the full screen on X11 and the full primary monitor on Windows, including the top edge. Linux X11 uses an ARGB window with an empty input shape for click-through behavior; the Desktop swim floor uses the work area bottom and dock or panel geometry while retaining full screen width. Windows uses `rcMonitor` for its transparent overlay, `rcWork` for all four swim boundaries, Per-Monitor DPI awareness, and transparent hit testing. On Windows, desktop fish swim over application windows by default. Clear **Show desktop fish over windows** in **System & Updates** and save to restrict them to exposed desktop areas. Feeding still requires exposed background. Linux keeps desktop clipping.
 
 Linux XRender caches glyph masks and repaints dirty sprite rectangles. Servers without an ARGB visual use a one-bit XShape fallback.
 
@@ -225,6 +225,10 @@ Folder pools use normal windows from Thunar, Nautilus (`org.gnome.Nautilus` incl
 ### Feeding and foraging
 
 ![Click-to-feed radial pellet burst with fish foraging on the desktop](assets/picture/feet.png)
+
+Fish alternate between steady cruising, slower glides, and faster bursts on individual schedules. They steer away from walls and slow down near pellets. Automatic desktop trips skip icons within 64 pixels of the work area edges.
+
+A left-click within 120 pixels startles nearby fish for 0.75 seconds, even when feeding is disabled. In Windows overlay mode, clicks over apps can startle fish without dropping food. Seahorses and hermit crabs flee along the floor.
 
 Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Windows uses the mouse event position for feeding, with frame polling as a fallback. Desktop clicks work even when another app retains keyboard focus. Only windows above the Explorer desktop can obscure the wallpaper.
 

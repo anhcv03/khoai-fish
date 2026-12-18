@@ -44,6 +44,7 @@ pub enum FishState {
     SwimIdle,
     SeekFood,
     FleeCursor,
+    Startled,
     Evacuate,
 }
 
@@ -167,6 +168,7 @@ pub struct Fish {
     pub dwell_timer: f32,
     pub facing_left: bool,
     pub visual_phase: f32,
+    pub startle_remaining: f32,
     pub flare_timer: f32,
     pub bubble_timer: f32,
     pub habitat_goal: HabitatGoal,

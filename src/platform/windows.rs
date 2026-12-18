@@ -355,13 +355,7 @@ pub fn virtual_bounds() -> Rect {
 }
 
 fn monitor_swim_rect(monitor: Rect, work: Rect) -> Rect {
-    let bottom = (work.y + work.h).clamp(monitor.y + 1, monitor.y + monitor.h);
-    Rect {
-        x: monitor.x,
-        y: monitor.y,
-        w: monitor.w,
-        h: bottom - monitor.y,
-    }
+    crate::core::world::intersection(monitor, work).unwrap_or(monitor)
 }
 
 fn primary_monitor_rects() -> Result<(Rect, Rect)> {
@@ -1862,7 +1856,7 @@ mod tests {
     }
 
     #[test]
-    fn monitor_swim_bounds_keep_full_top_and_width_above_taskbar() {
+    fn monitor_swim_bounds_respect_taskbars_on_all_sides() {
         let monitor = Rect {
             x: 0,
             y: 0,
@@ -1875,15 +1869,7 @@ mod tests {
             w: 1824,
             h: 1008,
         };
-        assert_eq!(
-            monitor_swim_rect(monitor, work),
-            Rect {
-                x: 0,
-                y: 0,
-                w: 1920,
-                h: 1040
-            }
-        );
+        assert_eq!(monitor_swim_rect(monitor, work), work);
         assert_eq!(monitor_swim_rect(monitor, monitor), monitor);
     }
 

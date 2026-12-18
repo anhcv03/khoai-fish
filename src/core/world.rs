@@ -846,6 +846,7 @@ impl World {
                     dwell_timer: rng.gen_range(180.0..420.0),
                     facing_left: false,
                     visual_phase: rng.gen_range(0.0..std::f32::consts::TAU),
+                    startle_remaining: 0.,
                     flare_timer: 0.,
                     bubble_timer: rng.gen_range(0.0..12.),
                     habitat_goal: HabitatGoal::Stay,
@@ -1794,6 +1795,31 @@ impl World {
             Some(InteractionTarget::FocusedWindow(id)) => clicked == Some(id),
             None => false,
         };
+        // Overlay fish also react above apps. Feeding still requires background.
+        let desktop = self.desktop_swim_rect();
+        for i in 0..self.fish.len() {
+            let f = &self.fish[i];
+            if !(f.depth == 0 && self.fish_over_windows
+                || eligible && clicked == Some(f.owner_window_id))
+            {
+                continue;
+            }
+            if !self
+                .fish_visible_regions(f)
+                .iter()
+                .any(|r| covers(*r, x, y))
+            {
+                continue;
+            }
+            let bounds = if f.depth == 0 {
+                desktop
+            } else {
+                fish_bounds(f, &self.pools, &self.offscreen)
+            };
+            if let Some(s) = self.species.iter().find(|s| s.id == f.species_id) {
+                physics::startle(&mut self.fish[i], s, bounds, x, y);
+            }
+        }
         if !eligible || !self.enable_feeding {
             self.reset_feeding_mode();
             return;
@@ -2402,8 +2428,20 @@ impl World {
                             f.habitat_goal = HabitatGoal::Stay;
                         }
                         DesktopDestination::Portal(portal) => {
-                            f.habitat_goal = HabitatGoal::DiveToChild;
-                            self.portal_targets.insert(f.id, portal.target.clone());
+                            // An automatic dive into a closed edge icon looks like
+                            // disappearing through the wall. Keep explicit trips.
+                            let (x, y) = portal.bounds.center();
+                            let r = desktop_swim_rect;
+                            if x - r.x as f32 <= 64.
+                                || (r.x + r.w) as f32 - x <= 64.
+                                || y - r.y as f32 <= 64.
+                                || (r.y + r.h) as f32 - y <= 64.
+                            {
+                                f.habitat_goal = HabitatGoal::Stay;
+                            } else {
+                                f.habitat_goal = HabitatGoal::DiveToChild;
+                                self.portal_targets.insert(f.id, portal.target.clone());
+                            }
                         }
                         DesktopDestination::Window(pool, _, _) => {
                             f.habitat_goal = HabitatGoal::DiveToChild;
@@ -2637,6 +2675,14 @@ impl World {
                         current_container: f.current_container.clone(),
                     });
                 }
+            }
+            if f.startle_remaining > 0. {
+                if f.depth == 0 {
+                    physics::contain_swimmer(f, s, desktop_swim_rect);
+                } else {
+                    physics::contain(f, tank_bounds);
+                }
+                continue;
             }
             if let Some((pool, inside, outside)) = gateway {
                 if f.depth == 0
@@ -4283,10 +4329,75 @@ mod tests {
     }
 
     #[test]
+    fn automatic_edge_icon_choice_keeps_swimmer_visible() {
+        let mut w = world();
+        w.fish.truncate(1);
+        w.set_containers(vec!["/Desktop/folder".into()]);
+        w.config.base_dive_probability = 1.;
+        let f = &mut w.fish[0];
+        (f.screen_x, f.screen_y) = (48., 48.);
+        f.decision_delay = Some(0.);
+        w.step_with_rng(
+            0.1,
+            12,
+            (-1000., -1000.),
+            &mut rand::rngs::mock::StepRng::new(u64::MAX, 0),
+        );
+        assert_eq!(w.fish[0].habitat_goal, HabitatGoal::Stay);
+        assert_eq!(w.fish[0].depth, 0);
+        assert!(!w.fish_visible_regions(&w.fish[0]).is_empty());
+    }
+
+    #[test]
+    fn click_sends_only_nearby_fish_away_even_without_feeding() {
+        let mut w = world();
+        w.fish.truncate(2);
+        w.enable_feeding = false;
+        w.set_active_interaction(None, (400., 300.));
+        w.fish[0].screen_x = 430.;
+        w.fish[0].screen_y = 300.;
+        w.fish[0].vx = -20.;
+        w.fish[1].screen_x = 800.;
+        w.handle_click(400., 300., 0);
+        assert_eq!(w.fish[0].state, FishState::Startled);
+        assert_eq!(w.fish[1].startle_remaining, 0.);
+        assert!(w.food.is_empty());
+        w.step(0.1, 12, (-1000., -1000.));
+        assert!(w.fish[0].screen_x > 430.);
+        for _ in 0..10 {
+            w.step(0.1, 12, (-1000., -1000.));
+        }
+        assert_eq!(w.fish[0].startle_remaining, 0.);
+        assert_ne!(w.fish[0].state, FishState::Startled);
+    }
+
+    #[test]
+    fn corner_approach_turns_inward_without_repeated_reversals() {
+        let mut w = world();
+        w.fish.truncate(1);
+        let f = &mut w.fish[0];
+        f.species_id = 1;
+        f.visual_phase = 0.;
+        (f.screen_x, f.screen_y) = (940., 640.);
+        (f.vx, f.vy) = (28., 28.);
+        let mut flips = 0;
+        for _ in 0..200 {
+            let (x, y) = (w.fish[0].vx, w.fish[0].vy);
+            w.step(0.03, 12, (-1000., -1000.));
+            let f = &w.fish[0];
+            flips += usize::from(x * f.vx < 0.) + usize::from(y * f.vy < 0.);
+            assert!(!w.fish_visible_regions(f).is_empty());
+        }
+        assert!(flips <= 3, "{flips} reversals");
+        assert!(w.fish[0].screen_x < 930. || w.fish[0].screen_y < 630.);
+    }
+
+    #[test]
     fn periodic_and_boundary_decisions_select_desktop_or_folder() {
         use rand::rngs::mock::StepRng;
         let mut w = quiet_world();
         w.set_containers(vec!["/Desktop/folder".into()]);
+        w.set_desktop_icon_positions(HashMap::from([("/Desktop/folder".into(), (400, 300))]));
         w.config.base_dive_probability = 0.0;
         let species_id = w.fish[0].species_id;
         let species = w

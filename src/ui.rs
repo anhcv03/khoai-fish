@@ -714,6 +714,7 @@ impl AquariumSandbox {
                     dwell_timer: 0.0,
                     facing_left: angle.cos() < 0.0,
                     visual_phase: self.rng.gen_range(0.0..10.0),
+                    startle_remaining: 0.,
                     flare_timer: 0.0,
                     bubble_timer: 0.0,
                     habitat_goal: HabitatGoal::Stay,
@@ -728,7 +729,11 @@ impl AquariumSandbox {
         self.shown_selected = selected;
     }
 
-    fn feed(&mut self, x: f32, y: f32) {
+    fn feed(&mut self, x: f32, y: f32, runtime: &[Species]) {
+        let bounds = Self::bounds(self.last_size);
+        for f in &mut self.fish {
+            physics::startle(f, &runtime[f.species_id], bounds, x, y);
+        }
         for _ in 0..6 {
             let (vx, vy) = physics::food_burst_velocity(&mut self.rng);
             self.food.push(Food {
@@ -1139,12 +1144,6 @@ impl FishUi {
         );
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
         self.sandbox.sync(&self.config.species, self.selected, size);
-        if response.clicked() {
-            if let Some(position) = response.interact_pointer_pos() {
-                self.sandbox
-                    .feed(position.x - rect.min.x, position.y - rect.min.y);
-            }
-        }
         let runtime: Vec<Species> = self
             .config
             .species
@@ -1152,6 +1151,12 @@ impl FishUi {
             .enumerate()
             .map(|(index, item)| item.to_runtime(index))
             .collect();
+        if response.clicked() {
+            if let Some(position) = response.interact_pointer_pos() {
+                self.sandbox
+                    .feed(position.x - rect.min.x, position.y - rect.min.y, &runtime);
+            }
+        }
         self.sandbox.step(
             &self.config.species,
             &runtime,

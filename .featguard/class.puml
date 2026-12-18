@@ -41,6 +41,7 @@ package "Core domain" {
   class "Fish" as Fish {
     growth: Growth
     state: FishState
+    startle_remaining: f32
     habitat_goal: HabitatGoal
     current_container: PathBuf
     owner_window_id: u64

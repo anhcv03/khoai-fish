@@ -12,6 +12,7 @@ else (Windows)
 endif
 repeat
   :Read input and queued file/config events;
+  :Startle nearby visible fish on left click independently of feeding;
   if (Config changed?) then (yes)
     :Validate and hot-reload settings;
     :Rebuild species world when species changed;
@@ -20,6 +21,7 @@ repeat
   :Merge Z-order with Desktop and compute visible regions;
   :Record visits and process folder changes;
   :Advance world in substeps of at most 0.1 second;
+  :Vary individual cruising speed and steer inward near walls;
   :Reflect desktop swimmers within their grown, rotated sprite bounds;
   :Apply pending growth at 5% per two seconds up to 150% of base size;
   :Clip food and bubbles to exposed regions;

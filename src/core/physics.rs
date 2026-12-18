@@ -292,7 +292,10 @@ pub fn food_burst_velocity(rng: &mut impl Rng) -> (f32, f32) {
 }
 
 fn scent_sample(id: usize, phase: f32) -> f32 {
-    let tick = (phase.max(0.0) * 4.0).floor() as u32;
+    sample(id, (phase.max(0.0) * 4.0).floor() as u32)
+}
+
+fn sample(id: usize, tick: u32) -> f32 {
     let mut value = (id as u32).wrapping_mul(0x9e3779b9) ^ tick.wrapping_mul(0x85ebca6b);
     value ^= value >> 16;
     value = value.wrapping_mul(0x7feb352d);
@@ -362,6 +365,63 @@ pub fn connected_windows(owner: u64, pools: &[WindowPool]) -> Vec<u64> {
     connected
 }
 
+// Randomized initial phases and per-animal intervals keep schools out of sync.
+// Hold each pace for a while. Steering limits acceleration between bouts.
+fn cruise(f: &Fish) -> f32 {
+    let interval = 2.6 + sample(f.id, 71) * 1.1;
+    let roll = sample(f.id, (f.visual_phase / interval) as u32);
+    if roll.abs() < 0.32 {
+        1.
+    } else if roll < 0. {
+        1. + 0.65 * roll
+    } else {
+        1. + 0.70 * roll
+    }
+}
+
+pub fn startle(f: &mut Fish, s: &Species, area: Rect, x: f32, y: f32) {
+    if f.dormant || f.state == FishState::Evacuate {
+        return;
+    }
+    let (cx, cy) = display_center(f, s, area);
+    let (mut dx, mut dy) = (cx - x, cy - y);
+    if dx.hypot(dy) > 120. {
+        return;
+    }
+    if super::sprite::natural::floor_size(s).is_some() {
+        dy = 0.;
+    }
+    if dx.hypot(dy) < 0.01 {
+        dx = if f.facing_left { -1. } else { 1. };
+    }
+    let burst = s.base_speed * 25. * 3.2 / dx.hypot(dy);
+    f.vx = dx * burst;
+    f.vy = dy * burst;
+    f.target_food_id = None;
+    f.startle_remaining = 0.75;
+    f.state = FishState::Startled;
+    update_facing(f);
+}
+
+// Bias the desired velocity inward before contact. A reflected fish keeps
+// moving away even if a nearby cursor or flock continues pushing outward.
+fn wall_turn(pos: f32, lo: i32, span: i32, velocity: f32, speed: f32) -> f32 {
+    if span <= 0 {
+        return 0.;
+    }
+    let margin = (speed * 0.55 + 10.).min(span as f32 * 0.45);
+    let near = pos - lo as f32;
+    let far = span as f32 - near;
+    let push = (1. - near.min(far) / margin).clamp(0., 1.) * speed * 0.8;
+    if push == 0. {
+        velocity
+    } else if near < far {
+        velocity.max(push)
+    } else {
+        velocity.min(-push)
+    }
+}
+
 pub fn steer(
     f: &mut Fish,
     species: &Species,
@@ -390,6 +450,16 @@ pub fn steer(
         let half = (height * 0.5).min(h * 0.5);
         f.screen_y = bounds.y as f32 + (h - half - clearance).max(half);
         f.vy = 0.;
+    }
+    if f.startle_remaining > 0. {
+        f.startle_remaining = (f.startle_remaining - dt.max(0.)).max(0.);
+        f.screen_x += f.vx * dt;
+        f.screen_y += f.vy * dt;
+        let decay = (-1.45 * dt).exp();
+        f.vx *= decay;
+        f.vy *= decay;
+        update_facing(f);
+        return;
     }
     if f.state == FishState::Evacuate && floor.is_none() {
         f.target_food_id = None;
@@ -523,7 +593,7 @@ pub fn steer(
         } else if let Some((food, _)) = target {
             (food.x - f.screen_x).clamp(-1., 1.) * speed * 1.5
         } else {
-            direction * pace * speed
+            direction * pace * speed * cruise(f)
         };
         let limit = speed * 6. * dt.max(0.);
         f.vx += (desired - f.vx).clamp(-limit, limit);
@@ -575,13 +645,16 @@ pub fn steer(
             } else {
                 (ux, uy)
             };
-            let sprint = forage_speed(speed, ratio);
+            // Brake on approach so the minimum turn radius stays smaller
+            // than the remaining distance, even for fast fish near walls.
+            let sprint =
+                forage_speed(speed, ratio).min(dx.hypot(dy).max(10.) * MAX_TURN_RATE * 0.65);
             (heading.0 * sprint, heading.1 * sprint)
         })
     } else {
         None
     };
-    let desired = desired.unwrap_or_else(|| {
+    let mut desired = desired.unwrap_or_else(|| {
         let mut heading = (
             f.vx + ax * dt * profile.turning,
             f.vy + ay * dt * profile.turning,
@@ -602,11 +675,26 @@ pub fn steer(
             speed * 2.3
         } else if fleeing {
             speed * 2.0
-        } else {
+        } else if f.habitat_goal != HabitatGoal::Stay {
             speed
+        } else {
+            speed * cruise(f)
         };
         (unit.0 * target_speed, unit.1 * target_speed)
     });
+    if f.depth == 0 && f.habitat_goal == HabitatGoal::Stay && f.target_food_id.is_none() {
+        let r = swim_bounds(f, species, bounds);
+        let pace = desired.0.hypot(desired.1);
+        desired.0 = wall_turn(f.screen_x, r.x, r.w, desired.0, pace);
+        desired.1 = wall_turn(f.screen_y, r.y, r.h, desired.1, pace);
+        // At corners both components can be tiny just inside the turn zone.
+        // Change direction without accidentally bringing the fish to a stop.
+        let length = desired.0.hypot(desired.1);
+        if length > 0. {
+            desired.0 *= pace / length;
+            desired.1 *= pace / length;
+        }
+    }
     integrate_steering(f, desired, speed * 8.0, dt);
     f.screen_x += f.vx * dt;
     f.screen_y += f.vy * dt;
@@ -677,6 +765,7 @@ pub fn contain_swimmer(f: &mut Fish, s: &Species, area: Rect) {
         swim_bounds(f, s, area)
     };
     contain(f, limits);
+    update_facing(f);
 }
 
 pub fn contain(f: &mut Fish, r: Rect) {
@@ -896,6 +985,7 @@ mod tests {
             dwell_timer: 300.,
             facing_left: false,
             visual_phase: 0.,
+            startle_remaining: 0.,
             flare_timer: 0.,
             bubble_timer: 0.,
             habitat_goal: HabitatGoal::Stay,
@@ -991,6 +1081,25 @@ mod tests {
             owner_window_id: owner,
             age: 0.,
         }
+    }
+
+    #[test]
+    fn cruise_has_steady_slow_and_fast_bouts() {
+        let mut f = fish_at(4, 100., 100., 0, "/Desktop");
+        let first = cruise(&f);
+        f.visual_phase = 1.;
+        assert_eq!(cruise(&f), first);
+        let paces: Vec<_> = (0..120)
+            .map(|i| {
+                f.visual_phase = i as f32;
+                cruise(&f)
+            })
+            .collect();
+        assert!(
+            paces.contains(&1.)
+                && paces.iter().any(|&p| p < 0.65)
+                && paces.iter().any(|&p| p > 1.4)
+        );
     }
 
     #[test]
