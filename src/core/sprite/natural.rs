@@ -34,11 +34,26 @@ const BOUNDS: [(u32, u32, u32, u32); 12] = [
     (417, 979, 824, 1210),
     (828, 1004, 1254, 1185),
 ];
-static ART: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
-    let atlas = image::load_from_memory(include_bytes!("../../../assets/picture/fish.png"))
-        .unwrap()
-        .into_rgba8();
-    BOUNDS
+const REEF_BOUNDS: [(u32, u32, u32, u32); 10] = [
+    (12, 9, 492, 282),
+    (518, 7, 1013, 273),
+    (16, 316, 480, 585),
+    (496, 278, 1011, 621),
+    (4, 617, 511, 862),
+    (529, 624, 1016, 872),
+    (4, 874, 479, 1183),
+    (492, 881, 1018, 1178),
+    (6, 1196, 499, 1536),
+    (516, 1184, 978, 1457),
+];
+
+pub fn reef_species() -> &'static [Species] {
+    &STOCK[BOUNDS.len()..]
+}
+
+fn decode_sheet(bytes: &[u8], bounds: &[(u32, u32, u32, u32)]) -> Vec<RgbaImage> {
+    let atlas = image::load_from_memory(bytes).unwrap().into_rgba8();
+    bounds
         .iter()
         .map(|&(x, y, right, bottom)| {
             let mut img = imageops::crop_imm(&atlas, x, y, right - x, bottom - y).to_image();
@@ -52,6 +67,15 @@ static ART: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
             img
         })
         .collect()
+}
+
+static ART: LazyLock<Vec<RgbaImage>> = LazyLock::new(|| {
+    let mut art = decode_sheet(include_bytes!("../../../assets/picture/fish.png"), &BOUNDS);
+    art.extend(decode_sheet(
+        include_bytes!("../../../assets/picture/reef.png"),
+        &REEF_BOUNDS,
+    ));
+    art
 });
 
 pub fn artwork(id: usize) -> &'static RgbaImage {
@@ -87,7 +111,15 @@ impl Portrait {
     // Progress from tail tip (0) to nose (1). Hold the skull steady.
     pub fn spine(&self, u: f32) -> (f32, f32) {
         let flex = (1. - u / 0.74).max(0.);
-        let bend = flex * flex * (self.phase + u * 4.).sin();
+        // Boxfish steer with a small tail flick. Lionfish glide with slower sweeps.
+        let (beat, amplitude) = match self.id {
+            15 => (1.35, 0.30),
+            16 => (0.55, 0.58),
+            13 | 18 => (1.22, 0.94),
+            14 | 19 => (0.95, 1.12),
+            _ => (1., 1.),
+        };
+        let bend = amplitude * flex * flex * (self.phase * beat + u * 4.).sin();
         (
             self.length * 0.072 * bend,
             1. + flex * (if self.flare { 0.16 } else { 0.045 }) * self.phase.cos(),

@@ -9,6 +9,9 @@ if (User switches EN or VI?) then (yes)
   :Change all visible labels immediately;
   :Keep selected language in editable config;
 endif
+if (Reef fish selected?) then (yes)
+  :Select existing species or append missing reef entries within capacity;
+endif
 :Edit species, active hours, app pools, folders, effects, or autostart;
 if (Save Config?) then (yes)
   :Validate config and write atomically;

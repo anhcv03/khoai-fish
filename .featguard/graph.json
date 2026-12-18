@@ -222,7 +222,7 @@
     "settings-ui": {
       "id": "settings-ui",
       "name": "Bilingual Settings UI",
-      "description": "Implements the egui configuration app, live simulation preview, English and Vietnamese labels, daemon controls, autostart, and update progress. Displays stock fish artwork in the close-up and live tank with custom glyph fallback.",
+      "description": "Implements the egui configuration app, live simulation preview, English and Vietnamese labels, daemon controls, autostart, and update progress. Displays stock fish artwork in the close-up and live tank with custom glyph fallback. The reef catalog can add missing species without replacing custom entries.",
       "files": [
         "src/ui.rs",
         "src/bin/khoai-fish-ui.rs"
@@ -249,12 +249,13 @@
     "species-visuals": {
       "id": "species-visuals",
       "name": "Species and Sprite Geometry",
-      "description": "Supplies the twelve default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview. Shares the embedded portrait atlas and swimming poses between both previews and the Windows overlay.",
+      "description": "Supplies the 22 default species and shared directional, mirrored, pitched and waving Unicode sprite calculations used by renderers and preview. Shares the embedded portrait atlases and swimming poses between both previews and the Windows overlay.",
       "files": [
         "assets/species.json",
         "src/core/sprite.rs",
         "src/core/sprite/natural.rs",
-        "assets/picture/fish.png"
+        "assets/picture/fish.png",
+        "assets/picture/reef.png"
       ],
       "dependsOn": [
         "domain-types"

@@ -199,8 +199,9 @@ impl Default for AppConfig {
         let species: Vec<Species> =
             serde_json::from_str(include_str!("../../assets/species.json")).unwrap();
         let mut species: Vec<SpeciesConfig> = species.iter().map(SpeciesConfig::from).collect();
+        let len = species.len();
         for (index, item) in species.iter_mut().enumerate() {
-            item.count = 75 / 12 + usize::from(index < 75 % 12);
+            item.count = 75 / len + usize::from(index < 75 % len);
         }
         Self {
             config_version: CURRENT_CONFIG_VERSION,

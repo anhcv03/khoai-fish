@@ -37,6 +37,8 @@ enum Key {
     Heads,
     Accent,
     Reset,
+    ReefFish,
+    AddReef,
     AddSpecies,
     RemoveSpecies,
     Name,
@@ -132,6 +134,8 @@ const TEXT: &[(&str, &str)] = &[
     ("Heads", "Đầu"),
     ("Accent", "Nhấn"),
     ("Reset", "Đặt lại"),
+    ("Reef fish", "Cá biển"),
+    ("Add all missing reef species", "Thêm các loài cá biển còn thiếu"),
     ("Add species", "Thêm loài"),
     ("Remove species", "Xóa loài"),
     ("Name", "Tên"),
@@ -812,6 +816,20 @@ enum VersionStatus {
     Error(String),
 }
 
+// Adding a catalog entry never replaces an existing species or changes its count.
+fn add_stock(tank: &mut Vec<config::SpeciesConfig>, stock: &Species) -> usize {
+    if let Some(index) = tank.iter().position(|item| {
+        item.name == stock.name
+            && khoai_fish::core::sprite::natural::stock_id(&item.to_runtime(0)) == Some(stock.id)
+    }) {
+        return index;
+    }
+    let mut item = config::SpeciesConfig::from(stock);
+    item.count = usize::from(tank.iter().map(|s| s.count).sum::<usize>() < 1000);
+    tank.push(item);
+    tank.len() - 1
+}
+
 struct FishUi {
     config: AppConfig,
     sandbox: AquariumSandbox,
@@ -873,13 +891,57 @@ impl FishUi {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.label(t.tr(Key::Species));
             egui::ComboBox::from_id_salt("selected_species")
-                .width(78.0)
+                .width(181.0)
                 .selected_text(&self.config.species[self.selected].name)
                 .show_ui(ui, |ui| {
                     for (index, species) in self.config.species.iter().enumerate() {
                         ui.selectable_value(&mut self.selected, index, &species.name);
                     }
                 });
+            ui.menu_button(t.tr(Key::ReefFish), |ui| {
+                let reef = khoai_fish::core::sprite::natural::reef_species();
+                if ui.button(t.tr(Key::AddReef)).clicked() {
+                    for (i, stock) in reef.iter().enumerate() {
+                        let index = add_stock(&mut self.config.species, stock);
+                        if i == 0 {
+                            self.selected = index;
+                        }
+                    }
+                    ui.close();
+                }
+                ui.separator();
+                for stock in reef {
+                    ui.horizontal(|ui| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(53., 32.), egui::Sense::hover());
+                        let item = config::SpeciesConfig::from(stock);
+                        let art = khoai_fish::core::sprite::natural::artwork(stock.id);
+                        let aspect = art.width() as f32 / art.height() as f32;
+                        let width = 48_f32.min(29. * aspect);
+                        paint_preview_fish(
+                            &ui.painter_at(rect),
+                            rect.min,
+                            PreviewPose {
+                                x: 26.5,
+                                y: 16.,
+                                vx: 1.,
+                                vy: 0.,
+                                facing_left: false,
+                                phase: 0.,
+                            },
+                            &item,
+                            stock,
+                            width / (92. * item.scale),
+                        );
+                        if ui.button(&stock.name).clicked() {
+                            self.selected = add_stock(&mut self.config.species, stock);
+                            ui.close();
+                        }
+                    });
+                }
+            });
+        });
+        ui.horizontal(|ui| {
             if ui.small_button(t.tr(Key::AddSpecies)).clicked() {
                 let mut species = self.config.species[self.selected].clone();
                 species.name = format!("{} {}", species.name, self.config.species.len() + 1);
@@ -1911,6 +1973,31 @@ pub fn run() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reef_catalog_preserves_existing_tanks_and_respects_capacity() {
+        let reef = khoai_fish::core::sprite::natural::reef_species();
+        assert_eq!(reef.len(), 10);
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.species.len(), 22);
+        cfg.species.truncate(12);
+        cfg.species[0].speed = 2.38;
+        let original = cfg.species.clone();
+        for _ in 0..2 {
+            for stock in reef {
+                add_stock(&mut cfg.species, stock);
+            }
+        }
+        assert_eq!(&cfg.species[..12], original.as_slice());
+        assert_eq!(cfg.species.len(), 22);
+        assert!(cfg.species[12..].iter().all(|s| s.count == 1));
+        cfg.validate().unwrap();
+        cfg.species.truncate(1);
+        cfg.species[0].count = 1000;
+        add_stock(&mut cfg.species, &reef[0]);
+        assert_eq!(cfg.species[1].count, 0);
+        cfg.validate().unwrap();
+    }
 
     #[test]
     fn stock_previews_draw_textured_fish_at_both_sizes() {
