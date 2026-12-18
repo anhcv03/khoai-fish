@@ -4372,6 +4372,37 @@ mod tests {
     }
 
     #[test]
+    fn minnow_rushes_to_sinking_food_with_cursor_parked() {
+        for fps in [10, 30, 50, 60] {
+            for (distance, vx) in [(200., 30.), (200., -30.), (70., 30.), (0., 30.)] {
+                let mut w = world();
+                w.fish.truncate(1);
+                let f = &mut w.fish[0];
+                f.species_id = 1;
+                f.visual_phase = 0.;
+                f.screen_x = 500. - distance;
+                f.screen_y = 300.;
+                f.vx = vx;
+                f.vy = 0.;
+                f.dwell_timer = 300.;
+                w.set_active_interaction(None, (500., 300.));
+                w.handle_click(500., 300., 0);
+                w.food[0].vx = 0.;
+                w.food[0].vy = 0.;
+                let mut ticks = 0;
+                while !w.food.is_empty() && ticks < 2 * fps {
+                    w.step(1. / fps as f32, 12, (500., 300.));
+                    ticks += 1;
+                }
+                assert!(
+                    w.food.is_empty(),
+                    "missed pellet at {distance}px, vx={vx}, {fps} fps"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn corner_approach_turns_inward_without_repeated_reversals() {
         let mut w = world();
         w.fish.truncate(1);

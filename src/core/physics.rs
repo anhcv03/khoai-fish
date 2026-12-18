@@ -3,7 +3,9 @@ use rand::Rng;
 pub const FOOD_LIFETIME: f32 = 120.;
 const SINK_SPEED: f32 = 24.;
 const FOOD_DAMPING: f32 = 4.5;
-const FORAGE_SPEED_MULTIPLIER: f32 = 1.8;
+const FORAGE_SPEED_MULTIPLIER: f32 = 6.;
+const CHASE_TURN_RATE: f32 = 10.;
+const CHASE_ACCELERATION: f32 = 48.;
 const MAX_TURN_RATE: f32 = 3.2;
 #[derive(Clone, Copy, Debug)]
 pub struct PosteriorEvidence {
@@ -329,7 +331,12 @@ fn integrate_steering(f: &mut Fish, desired: (f32, f32), max_accel: f32, dt: f32
         let delta = (desired_heading - heading + std::f32::consts::PI)
             .rem_euclid(std::f32::consts::TAU)
             - std::f32::consts::PI;
-        let next = heading + delta.clamp(-MAX_TURN_RATE * dt, MAX_TURN_RATE * dt);
+        let rate = if f.state == FishState::SeekFood {
+            CHASE_TURN_RATE
+        } else {
+            MAX_TURN_RATE
+        };
+        let next = heading + delta.clamp(-rate * dt, rate * dt);
         target = (next.cos() * desired_speed, next.sin() * desired_speed);
     }
     let change = (target.0 - f.vx, target.1 - f.vy);
@@ -398,7 +405,7 @@ pub fn startle(f: &mut Fish, s: &Species, area: Rect, x: f32, y: f32) {
     f.vx = dx * burst;
     f.vy = dy * burst;
     f.target_food_id = None;
-    f.startle_remaining = 0.75;
+    f.startle_remaining = 0.32;
     f.state = FishState::Startled;
     update_facing(f);
 }
@@ -435,7 +442,13 @@ pub fn steer(
     dt: f32,
 ) {
     let profile = behavior_profile(species.behavior);
-    f.visual_phase += dt.max(0.);
+    // Faster tail beats during the sprint, without changing the food timer.
+    f.visual_phase += dt.max(0.)
+        * if matches!(f.state, FishState::SeekFood | FishState::Startled) {
+            2.2
+        } else {
+            1.
+        };
     f.flare_timer = (f.flare_timer - dt.max(0.)).max(0.);
     let growth = f.growth.factor();
     let floor =
@@ -557,21 +570,19 @@ pub fn steer(
                     } else {
                         (food.x - f.screen_x).hypot(food.y - f.screen_y)
                     };
-                    if distance > food_smell_radius
-                        || food_intercept(f, food, bounds, speed).is_none()
-                    {
+                    if distance > food_smell_radius {
                         return None;
                     }
-                    Some((food, distance))
+                    let (aim, _) = food_intercept(f, food, bounds, speed)?;
+                    Some((food, distance, aim))
                 })
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         })
         .flatten();
-    f.target_food_id = if fleeing {
-        None
-    } else {
-        target.map(|(food, _)| food.id)
-    };
+    // The click already triggered a brief escape. A parked pointer must
+    // not continually repel the fish from the pellet it just detected.
+    let fleeing = fleeing && target.is_none();
+    f.target_food_id = target.map(|(food, _, _)| food.id);
     if f.state != FishState::Evacuate || floor.is_some() {
         f.state = if fleeing {
             FishState::FleeCursor
@@ -590,12 +601,12 @@ pub fn steer(
         };
         let desired = if fleeing {
             dx.signum() * speed * 1.8
-        } else if let Some((food, _)) = target {
-            (food.x - f.screen_x).clamp(-1., 1.) * speed * 1.5
+        } else if let Some((food, _, _)) = target {
+            (food.x - f.screen_x).clamp(-1., 1.) * speed * 3.5
         } else {
-            direction * pace * speed * cruise(f)
+            direction * pace * speed * 1.5 * cruise(f)
         };
-        let limit = speed * 6. * dt.max(0.);
+        let limit = speed * (if target.is_some() { 22. } else { 6. }) * dt.max(0.);
         f.vx += (desired - f.vx).clamp(-limit, limit);
         f.screen_x += f.vx * dt;
         let w = bounds.w.max(0) as f32;
@@ -630,14 +641,14 @@ pub fn steer(
         ay += f.vy / length * speed * 5.;
     }
     let desired = if !fleeing {
-        target.map(|(food, _)| {
-            let dx = food.x - f.screen_x;
-            let dy = food.y - f.screen_y;
+        target.map(|(_, distance, aim)| {
+            let dx = aim.0 - f.screen_x;
+            let dy = aim.1 - f.screen_y;
             let ((ux, uy), ratio) = scent_direction(
                 dx,
                 dy,
                 food_smell_radius,
-                scent_sample(f.id, f.visual_phase),
+                scent_sample(f.id, f.visual_phase) * 0.45,
             );
             let heading = if dx.hypot(dy) < 0.001 {
                 let length = f.vx.hypot(f.vy).max(0.001);
@@ -647,8 +658,7 @@ pub fn steer(
             };
             // Brake on approach so the minimum turn radius stays smaller
             // than the remaining distance, even for fast fish near walls.
-            let sprint =
-                forage_speed(speed, ratio).min(dx.hypot(dy).max(10.) * MAX_TURN_RATE * 0.65);
+            let sprint = forage_speed(speed, ratio).min(distance.max(10.) * CHASE_TURN_RATE * 0.65);
             (heading.0 * sprint, heading.1 * sprint)
         })
     } else {
@@ -678,7 +688,7 @@ pub fn steer(
         } else if f.habitat_goal != HabitatGoal::Stay {
             speed
         } else {
-            speed * cruise(f)
+            speed * 1.5 * cruise(f)
         };
         (unit.0 * target_speed, unit.1 * target_speed)
     });
@@ -695,7 +705,12 @@ pub fn steer(
             desired.1 *= pace / length;
         }
     }
-    integrate_steering(f, desired, speed * 8.0, dt);
+    let acceleration = if target.is_some() {
+        CHASE_ACCELERATION
+    } else {
+        12.
+    };
+    integrate_steering(f, desired, speed * acceleration, dt);
     f.screen_x += f.vx * dt;
     f.screen_y += f.vy * dt;
     update_facing(f);
@@ -1425,8 +1440,8 @@ mod tests {
 
     #[test]
     fn forage_sprint_speed_rises_as_fish_gets_close() {
-        assert!((forage_speed(30., 1.) - 40.5).abs() < 1e-5);
-        assert!((forage_speed(30., 0.) - 54.).abs() < 1e-5);
+        assert!((forage_speed(30., 1.) - 135.).abs() < 1e-5);
+        assert!((forage_speed(30., 0.) - 180.).abs() < 1e-5);
 
         let pool = WindowPool {
             window_id: 0,
@@ -1463,10 +1478,10 @@ mod tests {
                 None,
                 0.1,
             );
-            assert!(fish.vx.hypot(fish.vy) - before <= 24.01);
+            assert!(fish.vx.hypot(fish.vy) - before <= 30. * CHASE_ACCELERATION * 0.1 + 0.01);
         }
         assert_eq!(fish.state, FishState::SeekFood);
-        assert!(fish.vx.hypot(fish.vy) > 30.);
+        assert!(fish.vx.hypot(fish.vy) > 130.);
     }
 
     #[test]

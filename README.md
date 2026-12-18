@@ -228,13 +228,13 @@ Folder pools use normal windows from Thunar, Nautilus (`org.gnome.Nautilus` incl
 
 Fish alternate between steady cruising, slower glides, and faster bursts on individual schedules. They steer away from walls and slow down near pellets. Automatic desktop trips skip icons within 64 pixels of the work area edges.
 
-A left-click within 120 pixels startles nearby fish for 0.75 seconds, even when feeding is disabled. In Windows overlay mode, clicks over apps can startle fish without dropping food. Seahorses and hermit crabs flee along the floor.
+A left-click within 120 pixels startles nearby fish for 0.32 seconds, even when feeding is disabled. In Windows overlay mode, clicks over apps can startle fish without dropping food. Seahorses and hermit crabs flee along the floor.
 
 Each left-click on exposed aquarium background drops food. The first or a slow click drops one pellet; clicks within 350 ms increase the burst by one per click, up to five. Desktop-icon and non-aquarium app clicks reset the burst. Clicks pass through the overlay. Hit tests exclude known file-manager item hitboxes, but their synthetic grid may differ from actual GTK icon positions. Windows uses the mouse event position for feeding, with frame polling as a fallback. Desktop clicks work even when another app retains keyboard focus. Only windows above the Explorer desktop can obscure the wallpaper.
 
 **Growth.** Each pellet a fish eats adds 5% of its configured size over two seconds of simulation time. Extra meals queue up to a total increase of 50%. Growth belongs to the individual fish and survives a desktop aquarium restart. The live preview has its own temporary population. Use **Save Config** to keep your fish. **Save & Apply (Reset)** starts a new population at base size.
 
-Pellets burst radially in 2D with random speed, then sink at 24 pixels per second and settle on the floor of the clicked desktop or folder. Golden seahorses and scarlet hermit crabs move along the bottom to collect pellets beneath them, including food in corners. Fish detect reachable pellets within `food_smell_radius` (or their species override), accelerate into a sprint, and turn at a limited rate for curved pursuit. They also avoid the cursor, flock, and bounce at boundaries. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
+Pellets burst radially in 2D with random speed, then sink at 24 pixels per second and settle on the floor of the clicked desktop or folder. Golden seahorses and scarlet hermit crabs move along the bottom to collect pellets beneath them, including food in corners. Fish detect reachable pellets within `food_smell_radius` (or their species override), then accelerate and turn toward the predicted pellet position. After the initial flinch, a fish following food ignores the cursor until the chase ends. You can leave your pointer over the feeding spot. Pellets disappear when eaten, when their window closes, or after two minutes. At most 100 pellets remain active; new food evicts the oldest first.
 
 ### Tests
 
