@@ -25,7 +25,7 @@ repeat
     :Use curved scent heading and bounded inertial steering;
     :Sprint toward food while respecting cursor avoidance;
     if (Fish reaches pellet?) then (yes)
-      :Remove eaten pellet;
+      :Remove pellet and queue growth for its eater only;
     endif
   endif
   :Remove pellets after 120 seconds or pool closure;

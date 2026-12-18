@@ -352,7 +352,9 @@ pub fn steer(
     let profile = behavior_profile(species.behavior);
     f.visual_phase += dt.max(0.);
     f.flare_timer = (f.flare_timer - dt.max(0.)).max(0.);
-    let floor = super::sprite::natural::floor_size(species);
+    let growth = f.growth.factor();
+    let floor =
+        super::sprite::natural::floor_size(species).map(|(id, w, h)| (id, w * growth, h * growth));
     if let Some((id, _, height)) = floor {
         let clearance = if id == super::sprite::natural::SEAHORSE {
             16. + 7. * (f.visual_phase * 1.65).sin()
@@ -802,6 +804,7 @@ mod tests {
             target_food_id: None,
             was_active: false,
             decision_delay: None,
+            growth: Default::default(),
         }
     }
 
@@ -904,6 +907,12 @@ mod tests {
             let mut min_gap = f32::MAX;
             let mut max_gap = 0_f32;
             for frame in 0..300 {
+                if frame % 30 == 0 {
+                    fish.growth.eat();
+                }
+                fish.growth.advance(0.05);
+                let height = height * fish.growth.factor();
+                let width = width * fish.growth.factor();
                 let bounds = Rect {
                     x: 25,
                     y: 50,

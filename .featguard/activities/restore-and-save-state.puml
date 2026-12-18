@@ -3,7 +3,7 @@ title Restore and Save Fish Residence
 start
 :Find platform-specific state.json path;
 if (Saved state exists?) then (yes)
-  :Read fish IDs, species IDs, containers, positions, and visit history;
+  :Read fish IDs, species IDs, containers, positions, growth, and visit history;
   :Restore only positions fitting current pool bounds;
   :Keep residents of closed containers dormant;
 else (no)

@@ -195,8 +195,8 @@ const TEXT: &[(&str, &str)] = &[
     ),
     ("Confirm Aquarium Reset", "Xác nhận đặt lại bể cá"),
     (
-        "Saving and applying will clear all current fish and state, then spawn the new aquarium configuration. Continue?",
-        "Lưu và áp dụng sẽ xóa toàn bộ đàn cá cùng trạng thái cũ và khởi chạy bộ cá mới. Bạn có muốn tiếp tục không?",
+        "Saving and applying will clear all current fish, their growth and saved state, then spawn the new aquarium configuration. Continue?",
+        "Lưu và áp dụng sẽ xóa toàn bộ đàn cá, mức tăng trưởng và trạng thái cũ và khởi chạy bộ cá mới. Bạn có muốn tiếp tục không?",
     ),
     ("Confirm & Apply", "Xác nhận & Áp dụng"),
     ("Cancel", "Hủy"),
@@ -402,6 +402,7 @@ struct PreviewPose {
     vy: f32,
     facing_left: bool,
     phase: f32,
+    growth: f32,
 }
 
 impl From<&Fish> for PreviewPose {
@@ -413,6 +414,7 @@ impl From<&Fish> for PreviewPose {
             vy: fish.vy,
             facing_left: fish.facing_left,
             phase: fish.visual_phase,
+            growth: fish.growth.factor(),
         }
     }
 }
@@ -425,6 +427,7 @@ fn paint_preview_fish(
     runtime: &Species,
     zoom: f32,
 ) {
+    let scale = species.scale * pose.growth * zoom;
     let facing_left = visual_facing_left(pose.vx, pose.facing_left);
     let heading = visual_heading(pose.vx, pose.vy, facing_left);
     use khoai_fish::core::sprite::natural::{artwork, stock_id, Portrait};
@@ -459,7 +462,7 @@ fn paint_preview_fish(
             });
         let mut fish = Portrait {
             id,
-            length: 92.0 * species.scale * zoom,
+            length: 92.0 * scale,
             phase: pose.phase * 9.0,
             flare: false,
         };
@@ -497,8 +500,8 @@ fn paint_preview_fish(
         return;
     }
     let angle = upright_glyph_angle(heading, facing_left);
-    let advance = 9.0 * species.scale * zoom;
-    let font = egui::FontId::proportional(15.0 * species.scale * zoom);
+    let advance = 9.0 * scale;
+    let font = egui::FontId::proportional(15.0 * scale);
     let rows = std::iter::once((0_i8, runtime.sprite.as_str(), runtime.roles.as_str())).chain(
         runtime
             .extra_rows
@@ -527,7 +530,7 @@ fn paint_preview_fish(
                 index,
                 len,
                 advance,
-                row as f32 * 8.0 * species.scale * zoom,
+                row as f32 * 8.0 * scale,
                 pose.phase,
                 heading,
             );
@@ -717,6 +720,7 @@ impl AquariumSandbox {
                     target_food_id: None,
                     was_active: true,
                     decision_delay: None,
+                    growth: Default::default(),
                 });
             }
         }
@@ -767,6 +771,7 @@ impl AquariumSandbox {
         let peers = self.fish.clone();
         for fish in &mut self.fish {
             let item = &species[fish.species_id];
+            fish.growth.advance(dt);
             physics::steer(
                 fish,
                 &runtime[fish.species_id],
@@ -793,11 +798,17 @@ impl AquariumSandbox {
             food.y = food.y.clamp(bounds.y as f32, (bounds.y + bounds.h) as f32);
         }
         self.food.retain(|food| {
-            food.age < physics::FOOD_LIFETIME
-                && !self.fish.iter().any(|fish| {
-                    fish.target_food_id == Some(food.id)
-                        && (fish.screen_x - food.x).hypot(fish.screen_y - food.y) < 12.0
-                })
+            if food.age >= physics::FOOD_LIFETIME {
+                return false;
+            }
+            if let Some(fish) = self.fish.iter_mut().find(|fish| {
+                fish.target_food_id == Some(food.id)
+                    && (fish.screen_x - food.x).hypot(fish.screen_y - food.y) < 12.0
+            }) {
+                fish.growth.eat();
+                return false;
+            }
+            true
         });
     }
 }
@@ -936,6 +947,7 @@ impl FishUi {
                                 vy: 0.,
                                 facing_left: false,
                                 phase: 0.,
+                                growth: 1.,
                             },
                             &item,
                             stock,
@@ -1045,6 +1057,7 @@ impl FishUi {
             vy: (time * 0.7).sin() * 2.0,
             facing_left: false,
             phase: time,
+            growth: 1.,
         };
         let runtime = species.to_runtime(self.selected);
         paint_preview_fish(&painter, rect.min, pose, species, &runtime, 2.5);
@@ -2028,6 +2041,7 @@ mod tests {
                         vy: if zoom > 1. { 2. } else { 7. },
                         facing_left: false,
                         phase: 0.4,
+                        growth: 1.,
                     },
                     &species,
                     &runtime,
@@ -2086,6 +2100,17 @@ mod tests {
             .collect();
         sandbox.step(&species, &runtime, 20.0, size);
         assert_eq!(sandbox.fish[0].target_food_id, Some(42));
+        for fish in &mut sandbox.fish {
+            fish.screen_x = 80.;
+            fish.screen_y = 50.;
+        }
+        sandbox.last_step -= Duration::from_millis(50);
+        sandbox.step(&species, &runtime, 20., size);
+        assert!(sandbox.food.is_empty());
+        sandbox.last_step -= Duration::from_millis(50);
+        sandbox.step(&species, &runtime, 20., size);
+        assert!(sandbox.fish[0].growth.factor() > 1.);
+        assert_eq!(sandbox.fish[1].growth.factor(), 1.);
     }
 
     #[test]

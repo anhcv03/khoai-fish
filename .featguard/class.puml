@@ -30,8 +30,16 @@ package "Core domain" {
     select_local_folder()
   }
   class "PopulationState" as PopulationState
-  class "FishResidence" as FishResidence
+  class "Growth" as Growth {
+    eat()
+    advance()
+    factor()
+  }
+  class "FishResidence" as FishResidence {
+    growth: Growth
+  }
   class "Fish" as Fish {
+    growth: Growth
     state: FishState
     habitat_goal: HabitatGoal
     current_container: PathBuf

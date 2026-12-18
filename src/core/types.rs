@@ -119,8 +119,37 @@ pub struct Species {
     #[serde(default)]
     pub accent_rgba: Option<[u8; 4]>,
 }
+/// Growth is measured in pellets, independent of the species' configured size.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Growth {
+    meals: u8,
+    applied: f32,
+}
+
+impl Growth {
+    const MAX_MEALS: u8 = 10;
+    const SECONDS_PER_MEAL: f32 = 2.0;
+
+    pub fn eat(&mut self) {
+        self.meals = self.meals.saturating_add(1).min(Self::MAX_MEALS);
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        self.applied = (self.applied + dt.max(0.) / Self::SECONDS_PER_MEAL)
+            .clamp(0., self.meals.min(Self::MAX_MEALS) as f32);
+    }
+
+    pub fn factor(self) -> f32 {
+        1. + 0.05
+            * self
+                .applied
+                .clamp(0., self.meals.min(Self::MAX_MEALS) as f32)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Fish {
+    pub growth: Growth,
     pub id: usize,
     pub species_id: usize,
     pub screen_x: f32,

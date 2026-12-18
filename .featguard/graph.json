@@ -21,7 +21,8 @@
         "Open or modified folder visits update evidence; file-open evacuation moves residents exactly one parent level, while focus alone does not evacuate them.",
         "Food drops require eligible exposed background, rapid clicks within 350 ms grow bursts to at most five, and the pellet collection is capped at 100 with oldest eviction.",
         "Desktop fish may ignore window occlusion in Windows overlay mode. Food, bubbles and other containers retain ordered clipping. Closed or hidden containers keep dormant residents.",
-        "State saves population identity, residence, valid positions, and visit history on change and shutdown, without writing positions on every frame."
+        "State saves population identity, residence, valid positions, and visit history on change and shutdown, without writing positions on every frame.",
+        "A pellet rewards one eater. Save per-fish growth including pending meals, and default old saves to original size."
       ]
     },
     "circadian-habitat": {
@@ -77,7 +78,7 @@
     "domain-types": {
       "id": "domain-types",
       "name": "Shared Domain Types",
-      "description": "Exports core modules and shared Rust data structures for species, fish, food, geometry, window pools, and runtime configuration.",
+      "description": "Exports core modules and shared Rust data structures for species, fish, food, geometry, window pools, and runtime configuration. Individual Growth tracks consumed pellets and the gradual size increase.",
       "files": [
         "src/lib.rs",
         "src/core/mod.rs",
@@ -223,7 +224,7 @@
     "settings-ui": {
       "id": "settings-ui",
       "name": "Bilingual Settings UI",
-      "description": "Implements the egui configuration app, live simulation preview, English and Vietnamese labels, daemon controls, autostart, and update progress. Displays stock fish artwork in the close-up and live tank with custom glyph fallback. The reef catalog can add missing species without replacing custom entries.",
+      "description": "Implements the egui configuration app, live simulation preview, English and Vietnamese labels, daemon controls, autostart, and update progress. Displays stock fish artwork in the close-up and live tank with custom glyph fallback. The reef catalog can add missing species without replacing custom entries. Live preview growth is independent of the saved population.",
       "files": [
         "src/ui.rs",
         "src/bin/khoai-fish-ui.rs"

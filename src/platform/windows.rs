@@ -852,11 +852,12 @@ impl WindowsOverlay {
         }
         let facing_left = visual_facing_left(fish.vx, fish.facing_left);
         let heading = visual_heading(fish.vx, fish.vy, facing_left);
+        let scale = species.visual_scale.clamp(0.5, 2.0) * fish.growth.factor();
         use crate::core::sprite::natural::{stock_id, Portrait};
         if let Some(id) = stock_id(species) {
             let portrait = Portrait {
                 id,
-                length: 92.0 * species.visual_scale.clamp(0.5, 2.0),
+                length: 92.0 * scale,
                 phase: fish.visual_phase * 9.0,
                 flare: fish.flare_timer > 0.0,
             };
@@ -868,7 +869,7 @@ impl WindowsOverlay {
             return Ok(());
         }
         let rotation = glyph_rotation_bucket(upright_glyph_angle(heading, facing_left));
-        let size = (19.0 * species.visual_scale).round() as i32;
+        let size = (19.0 * scale).round() as i32;
         let advance = size as f32 * 0.69;
         let sprite = if fish.flare_timer > 0.0 {
             species.flare_sprite.as_deref().unwrap_or(&species.sprite)
@@ -896,7 +897,7 @@ impl WindowsOverlay {
                     index,
                     chars.len(),
                     advance,
-                    row as f32 * 10.0 * species.visual_scale,
+                    row as f32 * 10.0 * scale,
                     fish.visual_phase,
                     heading,
                 );

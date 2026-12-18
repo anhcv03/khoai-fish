@@ -228,11 +228,13 @@ fn scale_bucket(scale: f32) -> u8 {
 }
 
 fn bucket_scale(bucket: u8) -> f32 {
-    [0.75, 1., 1.45][bucket as usize]
+    // Glyph rasters are cached at each 5% step. Spacing grows continuously.
+    [0.75, 1., 1.45][(bucket % 3) as usize] * (1. + 0.05 * (bucket / 3) as f32)
 }
 
 fn procedural_glyph_id(glyph: char, bucket: u8, rotation: u8) -> u32 {
-    (u32::from(rotation) << 23) | (u32::from(bucket) << 21) | glyph as u32
+    // 72 angles × 33 size buckets × the Unicode range fit in a u32.
+    (u32::from(rotation) * 33 + u32::from(bucket)) * 0x110000 + glyph as u32
 }
 
 fn procedural_ink(glyph: char, x: f32, y: f32) -> bool {
@@ -1099,8 +1101,10 @@ impl LinuxOverlay {
         let facing_left = visual_facing_left(fish.vx, fish.facing_left);
         let heading = visual_heading(fish.vx, fish.vy, facing_left);
         let rotation = glyph_rotation_bucket(upright_glyph_angle(heading, facing_left));
-        let bucket = scale_bucket(species.visual_scale);
-        let scale = bucket_scale(bucket);
+        let base = scale_bucket(species.visual_scale);
+        let growth = fish.growth.factor();
+        let bucket = base + 3 * ((growth - 1.) * 20.).round() as u8;
+        let scale = bucket_scale(base) * growth;
         let primary = if fish.flare_timer > 0. {
             species.flare_sprite.as_deref().unwrap_or(&species.sprite)
         } else {
@@ -3117,6 +3121,9 @@ mod tests {
         assert_eq!(scale_bucket(0.75), 0);
         assert_eq!(scale_bucket(1.0), 1);
         assert_eq!(scale_bucket(1.45), 2);
+        assert_eq!(bucket_scale(4), 1.05);
+        assert_eq!(bucket_scale(31), 1.50);
+        assert!(procedural_glyph_id(char::MAX, 32, 70) < procedural_glyph_id('a', 0, 71));
         assert_ne!(
             procedural_glyph_id('\u{20000}', 0, 0),
             procedural_glyph_id('\0', 1, 0)
